@@ -10,6 +10,8 @@ from databases import Base, get_db
 from main import app
 
 
+TEST_TOKEN = "test-secret-token"
+
 # Testler için ayrı ve geçici veritabanı
 TEST_ENGINE = create_engine(
     "sqlite://",
@@ -36,11 +38,16 @@ app.dependency_overrides[get_db] = override_get_db
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setenv("ADMIN_API_TOKEN", TEST_TOKEN)
+
     Base.metadata.drop_all(bind=TEST_ENGINE)
     Base.metadata.create_all(bind=TEST_ENGINE)
 
-    with TestClient(app) as test_client:
+    with TestClient(
+        app,
+        headers={"Authorization": f"Bearer {TEST_TOKEN}"},
+    ) as test_client:
         yield test_client
 
     Base.metadata.drop_all(bind=TEST_ENGINE)
@@ -51,6 +58,24 @@ def test_health_check(client):
 
     assert response.status_code == 200
     assert response.json()["durum"] == "healthy"
+
+
+def test_devices_requires_admin_token(client):
+    response = client.get(
+        "/devices",
+        headers={"Authorization": ""},
+    )
+
+    assert response.status_code == 401
+
+
+def test_devices_rejects_invalid_admin_token(client):
+    response = client.get(
+        "/devices",
+        headers={"Authorization": "Bearer wrong-token"},
+    )
+
+    assert response.status_code == 401
 
 
 def test_device_registration(client):
@@ -172,6 +197,8 @@ def test_duplicate_mac_in_backup_rejected(client):
     response = client.post("/devices/restore", json=backup)
 
     assert response.status_code == 400
+
+
 def test_restore_reports_unknown_mac(client):
     backup = {
         "backup_version": 1,
