@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 import models
 from databases import Base, engine, get_db
 from models import Device
-from schemas import DeviceCreate, DeviceResponse
+from schemas import DeviceCreate, DeviceUpdate, DeviceResponse
 
 
 # Veritabanı tablolarını oluştur
@@ -92,3 +92,45 @@ def cihaz_kaydet(
     db.refresh(yeni_cihaz)
 
     return yeni_cihaz
+
+
+# Kayıtlı tahta bilgilerini güncelle
+@app.put("/devices/{device_id}", response_model=DeviceResponse)
+def cihaz_guncelle(
+    device_id: int,
+    device_update: DeviceUpdate,
+    db: Session = Depends(get_db),
+):
+    mevcut_cihaz = (
+        db.query(Device)
+        .filter(Device.id == device_id)
+        .first()
+    )
+
+    if mevcut_cihaz is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cihaz bulunamadı.",
+        )
+
+    guncel_veriler = device_update.model_dump(exclude_unset=True)
+
+    if not guncel_veriler:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Güncellenecek en az bir alan gönderilmelidir.",
+        )
+
+    if "board_name" in guncel_veriler and guncel_veriler["board_name"] is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Tahta adı boş bırakılamaz.",
+        )
+
+    for alan, deger in guncel_veriler.items():
+        setattr(mevcut_cihaz, alan, deger)
+
+    db.commit()
+    db.refresh(mevcut_cihaz)
+
+    return mevcut_cihaz
