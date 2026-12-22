@@ -3,7 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import Column, DateTime, Integer, String
 
-from database import Base
+from databases import Base
 
 
 class Device(Base):
