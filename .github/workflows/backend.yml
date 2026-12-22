@@ -33,6 +33,10 @@ jobs:
       - name: Python kodlarını kontrol et
         run: python -m compileall backend
 
-      - name: FastAPI uygulamasını test et
+      - name: FastAPI uygulamasını kontrol et
         working-directory: backend
         run: python -c "import main; print('FastAPI uygulaması başarıyla yüklendi.')"
+
+      - name: API otomatik testlerini çalıştır
+        working-directory: backend
+        run: pytest -v test_api.py
