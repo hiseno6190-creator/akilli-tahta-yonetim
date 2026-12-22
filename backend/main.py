@@ -60,7 +60,11 @@ def saglik_kontrolu():
 
 
 # Kayıtlı tüm tahtaları listele
-@app.get("/devices", response_model=list[DeviceResponse])
+@app.get(
+    "/devices",
+    response_model=list[DeviceResponse],
+    dependencies=[Depends(verify_admin_token)],
+)
 def cihazlari_listele(db: Session = Depends(get_db)):
     return db.query(Device).order_by(Device.id).all()
 
@@ -70,6 +74,7 @@ def cihazlari_listele(db: Session = Depends(get_db)):
     "/devices",
     response_model=DeviceResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_admin_token)],
 )
 def cihaz_kaydet(
     device: DeviceCreate,
@@ -104,7 +109,11 @@ def cihaz_kaydet(
 
 
 # Kayıtlı tahta bilgilerini güncelle
-@app.put("/devices/{device_id}", response_model=DeviceResponse)
+@app.put(
+    "/devices/{device_id}",
+    response_model=DeviceResponse,
+    dependencies=[Depends(verify_admin_token)],
+)
 def cihaz_guncelle(
     device_id: int,
     device_update: DeviceUpdate,
@@ -149,7 +158,11 @@ def cihaz_guncelle(
 
 
 # Tahta adlarının JSON yedeğini oluştur
-@app.get("/devices/backup", response_model=DeviceBackup)
+@app.get(
+    "/devices/backup",
+    response_model=DeviceBackup,
+    dependencies=[Depends(verify_admin_token)],
+)
 def cihaz_yedegi_olustur(db: Session = Depends(get_db)):
     cihazlar = db.query(Device).order_by(Device.mac_address).all()
 
@@ -172,6 +185,7 @@ def cihaz_yedegi_olustur(db: Session = Depends(get_db)):
 @app.post(
     "/devices/restore",
     response_model=DeviceRestoreResult,
+    dependencies=[Depends(verify_admin_token)],
 )
 def cihaz_yedegini_yukle(
     backup: DeviceBackup,
