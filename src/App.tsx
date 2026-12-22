@@ -112,9 +112,7 @@ function App() {
     }
   }
 
-  useEffect(() => {
-    loadBoards();
-  }, []);
+  
 
   const filteredBoards = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('tr-TR');
