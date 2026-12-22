@@ -79,7 +79,9 @@ async function apiRequest(path: string, options: RequestInit = {}) {
 
 function App() {
   const [boards, setBoards] = useState<Board[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [adminTokenInput, setAdminTokenInput] = useState('');
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [apiOnline, setApiOnline] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
