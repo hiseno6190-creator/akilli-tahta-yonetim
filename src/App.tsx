@@ -313,7 +313,82 @@ function App() {
   const onlineCount = boards.filter(
     (board) => board.status === 'online'
   ).length;
+  if (!isAuthenticated) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '20px',
+          background: '#f1f5f9',
+        }}
+      >
+        <form
+          onSubmit={connectAdmin}
+          style={{
+            width: '100%',
+            maxWidth: '400px',
+            padding: '32px',
+            background: '#ffffff',
+            borderRadius: '16px',
+            boxShadow: '0 10px 35px rgba(0,0,0,0.08)',
+          }}
+        >
+          <div style={{ textAlign: 'center', marginBottom: '28px' }}>
+            <Monitor size={48} color="#2563eb" />
+            <h2>Akıllı Tahta Yönetimi</h2>
+            <p>Devam etmek için yönetici anahtarınızı girin.</p>
+          </div>
 
+          <label style={{ display: 'block', marginBottom: '10px' }}>
+            Yönetici anahtarı
+          </label>
+
+          <input
+            type="password"
+            value={adminTokenInput}
+            onChange={(event) => setAdminTokenInput(event.target.value)}
+            placeholder="Yönetici anahtarını girin"
+            autoComplete="current-password"
+            required
+            style={{
+              width: '100%',
+              padding: '13px',
+              border: '1px solid #cbd5e1',
+              borderRadius: '8px',
+              marginBottom: '16px',
+              boxSizing: 'border-box',
+            }}
+          />
+
+          {error && (
+            <p style={{ color: '#dc2626', marginBottom: '14px' }}>
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            style={{
+              width: '100%',
+              padding: '13px',
+              border: 'none',
+              borderRadius: '8px',
+              background: '#2563eb',
+              color: '#ffffff',
+              fontWeight: 'bold',
+              cursor: 'pointer',
+            }}
+          >
+            {loading ? 'Bağlanılıyor...' : 'Giriş Yap'}
+          </button>
+        </form>
+      </div>
+    );
+  }
   return (
     <div className="app-container">
       <aside className="sidebar">
