@@ -1,3 +1,5 @@
+
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Monitor,
@@ -9,34 +11,264 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
-  ChevronRight
+  Download,
+  Upload,
+  Pencil,
+  X,
+  Server,
 } from 'lucide-react';
 
-const boards = [
-  {
-    name: 'Akıllı Tahta 01',
-    mac: '00:00:00:00:00:01',
-    ip: '192.168.1.101',
-    system: 'Pardus',
-    status: 'Bağlı'
-  },
-  {
-    name: 'Akıllı Tahta 02',
-    mac: '00:00:00:00:00:02',
-    ip: '192.168.1.102',
-    system: 'Windows',
-    status: 'Bağlı'
-  },
-  {
-    name: 'Akıllı Tahta 03',
-    mac: '00:00:00:00:00:03',
-    ip: '192.168.1.103',
-    system: 'Pardus',
-    status: 'Çevrim dışı'
+const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
+
+type Board = {
+  id: number;
+  mac_address: string;
+  board_name: string;
+  ip_address: string | null;
+  operating_system: string | null;
+  agent_version: string | null;
+  status: string;
+  registered_at: string;
+  last_seen: string | null;
+};
+
+type BoardForm = {
+  mac_address: string;
+  board_name: string;
+  ip_address: string;
+  operating_system: string;
+  agent_version: string;
+};
+
+const emptyForm: BoardForm = {
+  mac_address: '',
+  board_name: '',
+  ip_address: '',
+  operating_system: '',
+  agent_version: '',
+};
+
+async function apiRequest(path: string, options: RequestInit = {}) {
+  const response = await fetch(`${API_URL}${path}`, options);
+
+  if (!response.ok) {
+    let message = `İstek başarısız: ${response.status}`;
+
+    try {
+      const data = await response.json();
+      message = data.detail || message;
+    } catch {
+      // Yanıt JSON değilse varsayılan hata mesajı kullanılır.
+    }
+
+    throw new Error(message);
   }
-];
+
+  return response.json();
+}
 
 function App() {
+  const [boards, setBoards] = useState<Board[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [apiOnline, setApiOnline] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [search, setSearch] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [editingBoard, setEditingBoard] = useState<Board | null>(null);
+  const [form, setForm] = useState<BoardForm>(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function loadBoards() {
+    setLoading(true);
+    setError('');
+
+    try {
+      const data = await apiRequest('/devices');
+      setBoards(data);
+      setApiOnline(true);
+    } catch (err) {
+      setApiOnline(false);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Sunucuya bağlanılamadı.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadBoards();
+  }, []);
+
+  const filteredBoards = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase('tr-TR');
+
+    if (!query) return boards;
+
+    return boards.filter((board) =>
+      [
+        board.board_name,
+        board.mac_address,
+        board.ip_address || '',
+        board.operating_system || '',
+      ]
+        .join(' ')
+        .toLocaleLowerCase('tr-TR')
+        .includes(query)
+    );
+  }, [boards, search]);
+
+  function openNewForm() {
+    setEditingBoard(null);
+    setForm(emptyForm);
+    setError('');
+    setSuccess('');
+    setShowForm(true);
+  }
+
+  function openEditForm(board: Board) {
+    setEditingBoard(board);
+    setForm({
+      mac_address: board.mac_address,
+      board_name: board.board_name,
+      ip_address: board.ip_address || '',
+      operating_system: board.operating_system || '',
+      agent_version: board.agent_version || '',
+    });
+    setError('');
+    setSuccess('');
+    setShowForm(true);
+  }
+
+  async function saveBoard(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      if (editingBoard) {
+        await apiRequest(`/devices/${editingBoard.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            board_name: form.board_name,
+            ip_address: form.ip_address || null,
+            operating_system: form.operating_system || null,
+            agent_version: form.agent_version || null,
+          }),
+        });
+
+        setSuccess('Tahta bilgileri güncellendi.');
+      } else {
+        await apiRequest('/devices', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mac_address: form.mac_address,
+            board_name: form.board_name,
+            ip_address: form.ip_address || null,
+            operating_system: form.operating_system || null,
+            agent_version: form.agent_version || null,
+          }),
+        });
+
+        setSuccess('Yeni tahta başarıyla kaydedildi.');
+      }
+
+      setShowForm(false);
+      setForm(emptyForm);
+      await loadBoards();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Kayıt işlemi başarısız.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function downloadBackup() {
+    setError('');
+    setSuccess('');
+
+    try {
+      const data = await apiRequest('/devices/backup');
+      const blob = new Blob(
+        [JSON.stringify(data, null, 2)],
+        { type: 'application/json' }
+      );
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `tahta-yedegi-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+
+      setSuccess('Tahta yedeği indirildi.');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Yedek oluşturulamadı.'
+      );
+    }
+  }
+
+  async function restoreBackup(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    setError('');
+    setSuccess('');
+
+    try {
+      const content = await file.text();
+      const backup = JSON.parse(content);
+
+      if (!window.confirm(
+        'Yedekteki tahta adları MAC adreslerine göre mevcut kayıtlarla eşleştirilecek. Devam edilsin mi?'
+      )) {
+        event.target.value = '';
+        return;
+      }
+
+      const result = await apiRequest('/devices/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(backup),
+      });
+
+      setSuccess(
+        `Geri yükleme tamamlandı. Güncellenen: ${result.updated}, eşleşmeyen: ${result.not_found}.`
+      );
+
+      await loadBoards();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Yedek dosyası okunamadı veya geçersiz.'
+      );
+    } finally {
+      event.target.value = '';
+    }
+  }
+
+  const onlineCount = boards.filter(
+    (board) => board.status === 'online'
+  ).length;
+
   return (
     <div className="app-container">
       <aside className="sidebar">
@@ -92,9 +324,15 @@ function App() {
           </div>
 
           <div className="topbar-actions">
+            <div className={`api-indicator ${apiOnline ? 'connected' : 'disconnected'}`}>
+              <Server size={16} />
+              {apiOnline ? 'API bağlı' : 'API bağlantısı yok'}
+            </div>
+
             <button className="icon-button" aria-label="Bildirimler">
               <Bell size={20} />
             </button>
+
             <div className="admin-profile">
               <div className="avatar">Y</div>
               <div>
@@ -111,16 +349,34 @@ function App() {
               <span className="eyebrow">MERKEZİ YÖNETİM</span>
               <h2>Okulunuzdaki tahtalar tek merkezde.</h2>
               <p>
-                Cihazları takip edin, sistem durumlarını kontrol edin
-                ve imaj işlemlerini yönetin.
+                Kayıtlı cihazları görüntüleyin, bilgilerini düzenleyin
+                ve tahta adlarını yedekleyin.
               </p>
             </div>
             <Monitor size={76} strokeWidth={1.2} />
           </div>
 
+          {error && (
+            <div className="message-box error-message">
+              {error}
+              <button onClick={() => setError('')} aria-label="Hatayı kapat">
+                <X size={17} />
+              </button>
+            </div>
+          )}
+
+          {success && (
+            <div className="message-box success-message">
+              {success}
+              <button onClick={() => setSuccess('')} aria-label="Mesajı kapat">
+                <X size={17} />
+              </button>
+            </div>
+          )}
+
           <div className="section-heading">
             <h2>Sistem Durumu</h2>
-            <span>Özet bilgiler</span>
+            <span>Canlı veritabanı bilgileri</span>
           </div>
 
           <div className="stats-grid">
@@ -129,8 +385,8 @@ function App() {
                 <Monitor size={22} />
               </div>
               <span>Kayıtlı Tahta</span>
-              <strong>0</strong>
-              <small>Henüz cihaz kaydedilmedi</small>
+              <strong>{boards.length}</strong>
+              <small>Veritabanındaki toplam cihaz</small>
             </div>
 
             <div className="stat-card">
@@ -138,8 +394,8 @@ function App() {
                 <Wifi size={22} />
               </div>
               <span>Çevrim İçi</span>
-              <strong>0</strong>
-              <small>Bağlı cihaz bulunmuyor</small>
+              <strong>{onlineCount}</strong>
+              <small>Bağlantısı aktif cihazlar</small>
             </div>
 
             <div className="stat-card">
@@ -148,16 +404,16 @@ function App() {
               </div>
               <span>İmaj İşlemleri</span>
               <strong>0</strong>
-              <small>Henüz işlem başlatılmadı</small>
+              <small>İmaj yönetimi henüz etkin değil</small>
             </div>
 
             <div className="stat-card">
               <div className="stat-icon purple">
                 <ShieldCheck size={22} />
               </div>
-              <span>Ajan Durumu</span>
-              <strong>Hazır</strong>
-              <small>Ajan altyapısı hazırlanacak</small>
+              <span>API Durumu</span>
+              <strong>{apiOnline ? 'Aktif' : 'Kapalı'}</strong>
+              <small>{apiOnline ? 'Sunucuya erişilebiliyor' : 'Bağlantı bekleniyor'}</small>
             </div>
           </div>
 
@@ -167,7 +423,7 @@ function App() {
               <span>Kayıtlı cihazların yönetimi</span>
             </div>
 
-            <button className="primary-button">
+            <button className="primary-button" onClick={openNewForm}>
               <Plus size={18} />
               Tahta Ekle
             </button>
@@ -181,12 +437,47 @@ function App() {
                   type="text"
                   placeholder="Tahta ara..."
                   aria-label="Tahta ara"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
                 />
               </div>
-              <button className="secondary-button">
-                <RefreshCw size={16} />
-                Yenile
-              </button>
+
+              <div className="toolbar-actions">
+                <button
+                  className="secondary-button"
+                  onClick={downloadBackup}
+                  disabled={!apiOnline}
+                >
+                  <Download size={16} />
+                  Yedek İndir
+                </button>
+
+                <button
+                  className="secondary-button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={!apiOnline}
+                >
+                  <Upload size={16} />
+                  Yedek Yükle
+                </button>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  onChange={restoreBackup}
+                />
+
+                <button
+                  className="secondary-button"
+                  onClick={loadBoards}
+                  disabled={loading}
+                >
+                  <RefreshCw size={16} />
+                  Yenile
+                </button>
+              </div>
             </div>
 
             <div className="table-scroll">
@@ -198,37 +489,54 @@ function App() {
                     <th>IP ADRESİ</th>
                     <th>İŞLETİM SİSTEMİ</th>
                     <th>DURUM</th>
-                    <th></th>
+                    <th>İŞLEM</th>
                   </tr>
                 </thead>
+
                 <tbody>
-                  {boards.map((board) => (
-                    <tr key={board.mac}>
-                      <td><strong>{board.name}</strong></td>
-                      <td>{board.mac}</td>
-                      <td>{board.ip}</td>
-                      <td>{board.system}</td>
-                      <td>
-                        <span
-                          className={
-                            board.status === 'Bağlı'
-                              ? 'status online'
-                              : 'status offline'
-                          }
-                        >
-                          {board.status}
-                        </span>
-                      </td>
-                      <td>
-                        <button
-                          className="row-button"
-                          aria-label={`${board.name} ayrıntıları`}
-                        >
-                          <ChevronRight size={18} />
-                        </button>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={6} className="empty-state">
+                        Tahtalar yükleniyor...
                       </td>
                     </tr>
-                  ))}
+                  ) : filteredBoards.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="empty-state">
+                        {search
+                          ? 'Aramanızla eşleşen tahta bulunamadı.'
+                          : 'Henüz kayıtlı tahta yok. Tahta Ekle ile başlayabilirsiniz.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredBoards.map((board) => (
+                      <tr key={board.id}>
+                        <td><strong>{board.board_name}</strong></td>
+                        <td>{board.mac_address}</td>
+                        <td>{board.ip_address || '—'}</td>
+                        <td>{board.operating_system || 'Belirtilmedi'}</td>
+                        <td>
+                          <span
+                            className={`status ${
+                              board.status === 'online' ? 'online' : 'offline'
+                            }`}
+                          >
+                            {board.status === 'online' ? 'Çevrim içi' : 'Çevrim dışı'}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            className="row-button"
+                            onClick={() => openEditForm(board)}
+                            aria-label={`${board.board_name} bilgilerini düzenle`}
+                            title="Düzenle"
+                          >
+                            <Pencil size={17} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -236,11 +544,123 @@ function App() {
             <div className="table-note">
               <ShieldCheck size={16} />
               <span>
-                Bu listedeki cihazlar örnek veridir. Gerçek cihazlar
-                ajan bağlantısı kurulduğunda listelenecektir.
+                Cihazlar gerçek veritabanından listelenir. Çevrim içi durumu,
+                ajan bağlantısı geliştirildiğinde güncellenecektir.
               </span>
             </div>
           </div>
+
+          {showForm && (
+            <div className="modal-backdrop">
+              <div className="device-modal">
+                <div className="modal-heading">
+                  <div>
+                    <h2>{editingBoard ? 'Tahta Bilgilerini Düzenle' : 'Yeni Tahta Ekle'}</h2>
+                    <p>Cihaz bilgilerini girin.</p>
+                  </div>
+                  <button
+                    className="icon-button"
+                    onClick={() => setShowForm(false)}
+                    aria-label="Pencereyi kapat"
+                  >
+                    <X size={19} />
+                  </button>
+                </div>
+
+                <form onSubmit={saveBoard}>
+                  {!editingBoard && (
+                    <label>
+                      MAC adresi
+                      <input
+                        required
+                        value={form.mac_address}
+                        placeholder="AA:BB:CC:DD:EE:FF"
+                        maxLength={17}
+                        onChange={(event) =>
+                          setForm({ ...form, mac_address: event.target.value })
+                        }
+                      />
+                    </label>
+                  )}
+
+                  {editingBoard && (
+                    <div className="readonly-mac">
+                      MAC adresi (sabit kimlik)
+                      <strong>{editingBoard.mac_address}</strong>
+                    </div>
+                  )}
+
+                  <label>
+                    Tahta adı
+                    <input
+                      required
+                      maxLength={100}
+                      value={form.board_name}
+                      placeholder="Örn. 5-A Sınıfı"
+                      onChange={(event) =>
+                        setForm({ ...form, board_name: event.target.value })
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    IP adresi
+                    <input
+                      value={form.ip_address}
+                      placeholder="Örn. 192.168.1.101"
+                      onChange={(event) =>
+                        setForm({ ...form, ip_address: event.target.value })
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    İşletim sistemi
+                    <select
+                      value={form.operating_system}
+                      onChange={(event) =>
+                        setForm({ ...form, operating_system: event.target.value })
+                      }
+                    >
+                      <option value="">Belirtilmedi</option>
+                      <option value="Windows">Windows</option>
+                      <option value="Pardus">Pardus</option>
+                      <option value="Linux">Linux</option>
+                      <option value="Android">Android</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    Ajan sürümü
+                    <input
+                      value={form.agent_version}
+                      placeholder="Örn. 1.0.0"
+                      onChange={(event) =>
+                        setForm({ ...form, agent_version: event.target.value })
+                      }
+                    />
+                  </label>
+
+                  <div className="modal-actions">
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => setShowForm(false)}
+                    >
+                      Vazgeç
+                    </button>
+                    <button
+                      type="submit"
+                      className="primary-button"
+                      disabled={saving}
+                    >
+                      {saving ? 'Kaydediliyor...' : 'Kaydet'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
         </section>
       </main>
     </div>
