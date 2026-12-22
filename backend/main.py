@@ -1,4 +1,6 @@
 
+from datetime import datetime, timezone
+
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -6,7 +8,14 @@ from sqlalchemy.orm import Session
 import models
 from databases import Base, engine, get_db
 from models import Device
-from schemas import DeviceCreate, DeviceUpdate, DeviceResponse
+from schemas import (
+    DeviceCreate,
+    DeviceUpdate,
+    DeviceResponse,
+    DeviceBackup,
+    DeviceBackupItem,
+    DeviceRestoreResult,
+)
 
 
 # Veritabanı tablolarını oluştur
@@ -121,7 +130,10 @@ def cihaz_guncelle(
             detail="Güncellenecek en az bir alan gönderilmelidir.",
         )
 
-    if "board_name" in guncel_veriler and guncel_veriler["board_name"] is None:
+    if (
+        "board_name" in guncel_veriler
+        and guncel_veriler["board_name"] is None
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Tahta adı boş bırakılamaz.",
@@ -134,3 +146,74 @@ def cihaz_guncelle(
     db.refresh(mevcut_cihaz)
 
     return mevcut_cihaz
+
+
+# Tahta adlarının JSON yedeğini oluştur
+@app.get("/devices/backup", response_model=DeviceBackup)
+def cihaz_yedegi_olustur(db: Session = Depends(get_db)):
+    cihazlar = db.query(Device).order_by(Device.mac_address).all()
+
+    yedek_cihazlar = [
+        DeviceBackupItem(
+            mac_address=cihaz.mac_address,
+            board_name=cihaz.board_name,
+        )
+        for cihaz in cihazlar
+    ]
+
+    return DeviceBackup(
+        backup_version=1,
+        created_at=datetime.now(timezone.utc),
+        devices=yedek_cihazlar,
+    )
+
+
+# MAC adreslerine göre tahta adlarını geri yükle
+@app.post(
+    "/devices/restore",
+    response_model=DeviceRestoreResult,
+)
+def cihaz_yedegini_yukle(
+    backup: DeviceBackup,
+    db: Session = Depends(get_db),
+):
+    if backup.backup_version != 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Desteklenmeyen yedek dosyası sürümü.",
+        )
+
+    mac_adresleri = [
+        item.mac_address for item in backup.devices
+    ]
+
+    if len(mac_adresleri) != len(set(mac_adresleri)):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Yedek dosyasında tekrar eden MAC adresleri var.",
+        )
+
+    guncellenen = 0
+    bulunamayan = 0
+
+    for item in backup.devices:
+        cihaz = (
+            db.query(Device)
+            .filter(Device.mac_address == item.mac_address)
+            .first()
+        )
+
+        if cihaz is None:
+            bulunamayan += 1
+            continue
+
+        cihaz.board_name = item.board_name
+        guncellenen += 1
+
+    db.commit()
+
+    return DeviceRestoreResult(
+        updated=guncellenen,
+        not_found=bulunamayan,
+        message="Yedek geri yükleme işlemi tamamlandı.",
+    )
