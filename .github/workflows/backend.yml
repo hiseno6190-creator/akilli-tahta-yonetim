@@ -1,0 +1,38 @@
+
+name: Backend Kontrolü
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+jobs:
+  backend-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Bağımlılıkları yükle
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Python kodlarını kontrol et
+        run: python -m compileall backend
+
+      - name: FastAPI uygulamasını test et
+        working-directory: backend
+        run: python -c "import main; print('FastAPI uygulaması başarıyla yüklendi.')"
