@@ -21,7 +21,6 @@ class DeviceCreate(BaseModel):
     @classmethod
     def validate_mac_address(cls, value: str) -> str:
         value = value.strip().upper()
-
         pattern = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
 
         if not re.fullmatch(pattern, value):
@@ -50,6 +49,44 @@ class DeviceUpdate(BaseModel):
                 raise ValueError("Tahta adı boş bırakılamaz.")
 
         return value
+
+
+class DeviceBackupItem(BaseModel):
+    mac_address: str
+    board_name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("mac_address")
+    @classmethod
+    def validate_backup_mac(cls, value: str) -> str:
+        value = value.strip().upper()
+        pattern = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
+
+        if not re.fullmatch(pattern, value):
+            raise ValueError("Yedekte geçersiz MAC adresi var.")
+
+        return value
+
+    @field_validator("board_name")
+    @classmethod
+    def validate_backup_name(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Yedekte boş tahta adı var.")
+
+        return value
+
+
+class DeviceBackup(BaseModel):
+    backup_version: int = 1
+    created_at: datetime
+    devices: list[DeviceBackupItem]
+
+
+class DeviceRestoreResult(BaseModel):
+    updated: int
+    not_found: int
+    message: str
 
 
 class DeviceResponse(BaseModel):
