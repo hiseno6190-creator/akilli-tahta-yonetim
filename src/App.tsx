@@ -112,7 +112,42 @@ function App() {
     }
   }
 
-  
+    async function connectAdmin(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const token = adminTokenInput.trim();
+
+    if (!token) {
+      setError('Yönetici anahtarını girin.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    setSuccess('');
+
+    activeAdminToken = token;
+
+    try {
+      const data = await apiRequest('/devices');
+
+      setBoards(data);
+      setApiOnline(true);
+      setIsAuthenticated(true);
+      setAdminTokenInput('');
+    } catch (err) {
+      activeAdminToken = '';
+      setIsAuthenticated(false);
+      setApiOnline(false);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Yönetici girişi başarısız.'
+      );
+    } finally {
+      setLoading(false);
+    }
+    }
 
   const filteredBoards = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('tr-TR');
