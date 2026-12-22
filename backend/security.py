@@ -1,10 +1,15 @@
 
 import os
 import secrets
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
