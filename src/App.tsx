@@ -50,7 +50,16 @@ const emptyForm: BoardForm = {
 };
 
 async function apiRequest(path: string, options: RequestInit = {}) {
-  const response = await fetch(`${API_URL}${path}`, options);
+  const headers = new Headers(options.headers);
+
+  if (activeAdminToken) {
+    headers.set('Authorization', `Bearer ${activeAdminToken}`);
+  }
+
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers,
+  });
 
   if (!response.ok) {
     let message = `İstek başarısız: ${response.status}`;
