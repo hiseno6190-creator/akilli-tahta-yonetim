@@ -172,3 +172,33 @@ def test_duplicate_mac_in_backup_rejected(client):
     response = client.post("/devices/restore", json=backup)
 
     assert response.status_code == 400
+def test_restore_reports_unknown_mac(client):
+    backup = {
+        "backup_version": 1,
+        "created_at": "2026-12-22T10:00:00Z",
+        "devices": [
+            {
+                "mac_address": "AA:BB:CC:DD:EE:99",
+                "board_name": "Bulunamayan Tahta",
+            }
+        ],
+    }
+
+    response = client.post("/devices/restore", json=backup)
+
+    assert response.status_code == 200
+    assert response.json()["updated"] == 0
+    assert response.json()["not_found"] == 1
+
+
+def test_invalid_backup_version_rejected(client):
+    backup = {
+        "backup_version": 99,
+        "created_at": "2026-12-22T10:00:00Z",
+        "devices": [],
+    }
+
+    response = client.post("/devices/restore", json=backup)
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Desteklenmeyen yedek dosyası sürümü."
