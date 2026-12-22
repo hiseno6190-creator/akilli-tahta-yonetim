@@ -2,7 +2,12 @@
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 
 
 class DeviceCreate(BaseModel):
@@ -21,6 +26,28 @@ class DeviceCreate(BaseModel):
 
         if not re.fullmatch(pattern, value):
             raise ValueError("Geçersiz MAC adresi.")
+
+        return value
+
+
+class DeviceUpdate(BaseModel):
+    board_name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+    )
+    ip_address: str | None = None
+    operating_system: str | None = None
+    agent_version: str | None = None
+
+    @field_validator("board_name")
+    @classmethod
+    def validate_board_name(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+
+            if not value:
+                raise ValueError("Tahta adı boş bırakılamaz.")
 
         return value
 
