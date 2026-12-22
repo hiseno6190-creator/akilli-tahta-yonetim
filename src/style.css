@@ -583,3 +583,238 @@ td strong {
     width: 100%;
   }
 }
+
+/* API bağlantı göstergesi */
+.api-indicator {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.api-indicator.connected {
+  color: #15803d;
+  background: #eaf8ef;
+}
+
+.api-indicator.disconnected {
+  color: #b45309;
+  background: #fff4e5;
+}
+
+/* Bildirim mesajları */
+.message-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 13px 16px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.message-box button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  padding: 3px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+
+.error-message {
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.success-message {
+  color: #166534;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+
+/* Tablo araçları */
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.secondary-button:disabled,
+.primary-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.row-button {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+}
+
+.row-button:hover {
+  color: #2563eb;
+  background: #eff6ff;
+}
+
+.empty-state {
+  padding: 35px 15px;
+  color: #8994a7;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.6;
+}
+
+/* Form penceresi */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.58);
+}
+
+.device-modal {
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 25px;
+  background: #fff;
+  border-radius: 15px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+}
+
+.modal-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 23px;
+}
+
+.modal-heading h2 {
+  margin: 0;
+  color: #172033;
+  font-size: 18px;
+}
+
+.modal-heading p {
+  margin: 7px 0 0;
+  color: #8490a3;
+  font-size: 11px;
+}
+
+.device-modal form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.device-modal label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.device-modal input,
+.device-modal select {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  color: #263449;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  outline: none;
+  font-size: 12px;
+}
+
+.device-modal input:focus,
+.device-modal select:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.readonly-mac {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  color: #64748b;
+  background: #f1f5f9;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.readonly-mac strong {
+  color: #263449;
+  font-size: 12px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 8px;
+  padding-top: 17px;
+  border-top: 1px solid #edf0f5;
+}
+
+/* Mobil görünüm */
+@media (max-width: 650px) {
+  .api-indicator {
+    padding: 8px;
+    font-size: 0;
+  }
+
+  .api-indicator svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .topbar-actions {
+    gap: 7px;
+  }
+
+  .toolbar-actions {
+    justify-content: flex-start;
+  }
+
+  .table-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .toolbar-actions button {
+    flex: 1;
+    min-width: 95px;
+    padding: 9px 7px;
+    font-size: 10px;
+  }
+
+  .device-modal {
+    padding: 19px;
+  }
+
+  .modal-heading h2 {
+    font-size: 16px;
+  }
+}
+
