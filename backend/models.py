@@ -22,8 +22,11 @@ class Device(Base):
     operating_system = Column(String(50), nullable=True)
     agent_version = Column(String(30), nullable=True)
 
-    # Cihazın bağlantı durumu
+        # Cihazın bağlantı durumu
     status = Column(String(20), default="offline", nullable=False)
+
+    # Tahtaya özel ajan kimlik doğrulama anahtarının özeti
+    agent_token_hash = Column(String(64), nullable=True)
 
     # Kayıt ve son bağlantı zamanları
     registered_at = Column(DateTime, default=datetime.utcnow)
