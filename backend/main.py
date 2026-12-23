@@ -1,7 +1,11 @@
 
 from datetime import datetime, timezone
-from security import verify_admin_token, create_agent_token
-from fastapi import FastAPI, Depends, HTTPException, status
+from security import (
+    verify_admin_token,
+    create_agent_token,
+    verify_agent_token,
+)
+from fastapi import FastAPI, Depends, HTTPException, status, Header
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
@@ -20,6 +24,7 @@ from schemas import (
     DeviceBackup,
     DeviceBackupItem,
     DeviceRestoreResult,
+    AgentHeartbeat,
 )
 # Derlenmiş web panelinin bulunduğu klasör
 BUNDLE_DIR = Path(
@@ -223,6 +228,59 @@ def ajan_anahtari_olustur(
         "message": "Ajan anahtarı oluşturuldu. Bu anahtarı güvenli bir yere kaydedin.",
     }
 
+# Tahta ajanından güvenli bağlantı bilgisi al
+@app.post("/agent/heartbeat")
+def ajan_baglanti_bildirimi(
+    heartbeat: AgentHeartbeat,
+    x_agent_token: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    if not x_agent_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Ajan anahtarı gerekli.",
+        )
+
+    cihaz = (
+        db.query(Device)
+        .filter(Device.mac_address == heartbeat.mac_address)
+        .first()
+    )
+
+    if cihaz is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Bu MAC adresiyle kayıtlı tahta bulunamadı.",
+        )
+
+    if not cihaz.agent_token_hash:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu tahta için ajan anahtarı oluşturulmamış.",
+        )
+
+    if not verify_agent_token(
+        x_agent_token,
+        cihaz.agent_token_hash,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Geçersiz ajan anahtarı.",
+        )
+
+    cihaz.ip_address = heartbeat.ip_address
+    cihaz.operating_system = heartbeat.operating_system
+    cihaz.agent_version = heartbeat.agent_version
+    cihaz.status = "online"
+    cihaz.last_seen = datetime.utcnow()
+
+    db.commit()
+
+    return {
+        "durum": "connected",
+        "tahta": cihaz.board_name,
+        "mesaj": "Tahta bağlantısı doğrulandı.",
+    }
 # Tahta adlarının JSON yedeğini oluştur
 @app.get(
     "/devices/backup",
