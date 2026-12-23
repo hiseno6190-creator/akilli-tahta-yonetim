@@ -225,3 +225,5 @@ __marimo__/
 backend/akilli_tahta.db
 backend/akilli_tahta.db-journal
 backend/akilli_tahta.db-wal
+# Tahta ajaninin cihaza ozel gizli ayarlari
+agent/config.json
