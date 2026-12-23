@@ -7,7 +7,12 @@ import webbrowser
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog
+# Windows EXE modunda eksik çıktı kanallarını oluştur
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
 
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 # Yerel ayar klasörü
 if os.name == "nt":
