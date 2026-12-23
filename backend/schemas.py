@@ -101,3 +101,19 @@ class DeviceResponse(BaseModel):
     status: str
     registered_at: datetime
     last_seen: datetime | None
+class AgentHeartbeat(BaseModel):
+    mac_address: str
+    ip_address: str | None = None
+    operating_system: str | None = None
+    agent_version: str = Field(min_length=1, max_length=30)
+
+    @field_validator("mac_address")
+    @classmethod
+    def validate_agent_mac(cls, value: str) -> str:
+        value = value.strip().upper()
+        pattern = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
+
+        if not re.fullmatch(pattern, value):
+            raise ValueError("Geçersiz MAC adresi.")
+
+        return value
