@@ -5,10 +5,12 @@ on:
   push:
     paths:
       - "backend/**"
+      - "agent/**"
       - ".github/workflows/backend.yml"
   pull_request:
     paths:
       - "backend/**"
+      - "agent/**"
       - ".github/workflows/backend.yml"
   workflow_dispatch:
 
@@ -40,3 +42,7 @@ jobs:
       - name: API otomatik testlerini çalıştır
         working-directory: backend
         run: pytest -v test_api.py
+        
+      - name: Tahta ajanı otomatik testleri
+        working-directory: .
+        run: pytest -v agent/test_agent.py
