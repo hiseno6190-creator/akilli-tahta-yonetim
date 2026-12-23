@@ -4,7 +4,11 @@ from security import verify_admin_token
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
+import sys
+from pathlib import Path
 
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 import models
 from databases import Base, engine, get_db
 from models import Device
