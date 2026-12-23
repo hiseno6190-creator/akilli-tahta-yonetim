@@ -229,7 +229,7 @@ def test_invalid_backup_version_rejected(client):
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Desteklenmeyen yedek dosyası sürümü."
-    def test_agent_token_and_heartbeat(client):
+def test_agent_token_and_heartbeat(client):
     created = client.post(
         "/devices",
         json={
