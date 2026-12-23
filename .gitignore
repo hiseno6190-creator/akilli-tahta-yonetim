@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Akilli Tahta yerel veritabani
+backend/akilli_tahta.db
+backend/akilli_tahta.db-journal
+backend/akilli_tahta.db-wal
