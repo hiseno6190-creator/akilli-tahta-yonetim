@@ -20,7 +20,16 @@ from schemas import (
     DeviceBackupItem,
     DeviceRestoreResult,
 )
+# Derlenmiş web panelinin bulunduğu klasör
+BUNDLE_DIR = Path(
+    getattr(
+        sys,
+        "_MEIPASS",
+        Path(__file__).resolve().parent.parent,
+    )
+)
 
+FRONTEND_DIR = BUNDLE_DIR / "dist"
 
 # Veritabanı tablolarını oluştur
 Base.metadata.create_all(bind=engine)
