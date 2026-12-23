@@ -1,12 +1,81 @@
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from agent.agent import get_mac_address, get_local_ip, send_heartbeat
+from agent.agent import (
+    get_mac_address,
+    get_local_ip,
+    load_config,
+    send_heartbeat,
+)
 
 
 class AgentTests(unittest.TestCase):
+
+    def create_config(self, data):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+
+        config_path = Path(temp_dir.name) / "config.json"
+        config_path.write_text(
+            json.dumps(data),
+            encoding="utf-8"
+        )
+
+        return config_path
+
+    def test_valid_config(self):
+        path = self.create_config({
+            "server_url": "http://127.0.0.1:8000/",
+            "agent_token": "test-token",
+            "interval_seconds": 60,
+        })
+
+        config = load_config(path)
+
+        self.assertEqual(
+            config["server_url"],
+            "http://127.0.0.1:8000"
+        )
+        self.assertEqual(config["agent_token"], "test-token")
+        self.assertEqual(config["interval_seconds"], 60)
+
+    def test_missing_token(self):
+        path = self.create_config({
+            "server_url": "http://127.0.0.1:8000"
+        })
+
+        with self.assertRaises(ValueError):
+            load_config(path)
+
+    def test_invalid_server_url(self):
+        path = self.create_config({
+            "server_url": "sunucu-adresi",
+            "agent_token": "test-token",
+        })
+
+        with self.assertRaises(ValueError):
+            load_config(path)
+
+    def test_interval_below_minimum(self):
+        path = self.create_config({
+            "server_url": "http://127.0.0.1:8000",
+            "agent_token": "test-token",
+            "interval_seconds": 10,
+        })
+
+        with self.assertRaises(ValueError):
+            load_config(path)
+
+    def test_missing_config_file(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "missing.json"
+
+            with self.assertRaises(FileNotFoundError):
+                load_config(path)
 
     @patch("agent.agent.uuid.getnode", return_value=0x001122334455)
     def test_mac_address_format(self, mock_mac):
