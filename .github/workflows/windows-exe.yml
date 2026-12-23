@@ -1,0 +1,54 @@
+
+name: Windows EXE Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "backend/**"
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - "index.html"
+      - "vite.config.ts"
+      - ".github/workflows/windows-exe.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Web panelini derle
+        run: |
+          npm install
+          npm run build
+
+      - name: Python paketlerini kur
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m pip install pyinstaller
+
+      - name: EXE oluştur
+        working-directory: backend
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name AkilliTahtaYonetim --add-data "../dist;dist" --collect-all fastapi --collect-all starlette --collect-all uvicorn --collect-all sqlalchemy --collect-all pydantic --collect-all dotenv dekstop_app.py
+
+      - name: EXE dosyasını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Akilli-Tahta-Yonetim-Windows
+          path: backend/dist/AkilliTahtaYonetim.exe
+          if-no-files-found: error
