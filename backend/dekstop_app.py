@@ -1,0 +1,134 @@
+import os
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+from pathlib import Path
+import tkinter as tk
+from tkinter import messagebox, simpledialog
+
+
+# Yerel ayar klasörü
+if os.name == "nt":
+    CONFIG_DIR = Path(os.getenv("APPDATA", Path.home()))
+    CONFIG_DIR = CONFIG_DIR / "AkilliTahtaYonetim"
+else:
+    CONFIG_DIR = Path.home() / ".akilli-tahta-yonetim"
+
+CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+CONFIG_FILE = CONFIG_DIR / ".env"
+
+
+# İlk çalıştırmada yönetici parolasını belirle
+if not CONFIG_FILE.exists():
+    root = tk.Tk()
+    root.withdraw()
+
+    password = simpledialog.askstring(
+        "İlk Kurulum",
+        "Okulun yönetici parolasını belirleyin:",
+        show="*",
+    )
+
+    if not password:
+        root.destroy()
+        sys.exit(0)
+
+    CONFIG_FILE.write_text(
+        f"ADMIN_API_TOKEN={password}\n",
+        encoding="utf-8",
+    )
+
+    messagebox.showinfo(
+        "Kurulum",
+        "Yönetici parolası kaydedildi.",
+        parent=root,
+    )
+    root.destroy()
+
+
+# Sunucuyu başlat
+import uvicorn
+import main
+
+
+server = uvicorn.Server(
+    uvicorn.Config(
+        main.app,
+        host="127.0.0.1",
+        port=8000,
+        log_level="warning",
+    )
+)
+
+server_thread = threading.Thread(
+    target=server.run,
+    daemon=True,
+)
+server_thread.start()
+
+
+# Sunucunun hazır olmasını bekle
+server_ready = False
+
+for _ in range(60):
+    try:
+        urllib.request.urlopen(
+            "http://127.0.0.1:8000/health",
+            timeout=1,
+        )
+        server_ready = True
+        break
+    except Exception:
+        time.sleep(0.5)
+
+
+# Masaüstü kontrol penceresi
+root = tk.Tk()
+root.title("Akıllı Tahta Yönetim Sistemi")
+root.geometry("390x190")
+root.resizable(False, False)
+
+if server_ready:
+    webbrowser.open("http://127.0.0.1:8000")
+
+    tk.Label(
+        root,
+        text="Akıllı Tahta Yönetim Sistemi",
+        font=("Arial", 14, "bold"),
+    ).pack(pady=15)
+
+    tk.Label(
+        root,
+        text="Yönetim paneli tarayıcıda açıldı.\n"
+             "Uygulamayı kapatmak sunucuyu durdurur.",
+        font=("Arial", 10),
+    ).pack(pady=5)
+else:
+    tk.Label(
+        root,
+        text="Sunucu başlatılamadı.",
+        font=("Arial", 12, "bold"),
+    ).pack(pady=20)
+
+    messagebox.showerror(
+        "Başlatma hatası",
+        "Yerel sunucu başlatılamadı. Uygulamayı yeniden deneyin.",
+    )
+
+
+def close_app():
+    server.should_exit = True
+    root.destroy()
+
+
+tk.Button(
+    root,
+    text="Uygulamayı Kapat",
+    command=close_app,
+    width=20,
+).pack(pady=15)
+
+root.protocol("WM_DELETE_WINDOW", close_app)
+root.mainloop()
