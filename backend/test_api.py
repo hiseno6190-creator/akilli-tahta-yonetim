@@ -229,3 +229,82 @@ def test_invalid_backup_version_rejected(client):
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Desteklenmeyen yedek dosyası sürümü."
+    def test_agent_token_and_heartbeat(client):
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:10",
+            "board_name": "Deneme Tahtası",
+        },
+    )
+
+    device_id = created.json()["id"]
+
+    token_response = client.post(
+        f"/devices/{device_id}/agent-token"
+    )
+
+    assert token_response.status_code == 200
+
+    agent_token = token_response.json()["agent_token"]
+    assert agent_token
+
+    heartbeat_response = client.post(
+        "/agent/heartbeat",
+        headers={"X-Agent-Token": agent_token},
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:10",
+            "ip_address": "192.168.1.10",
+            "operating_system": "Pardus",
+            "agent_version": "1.0.0",
+        },
+    )
+
+    assert heartbeat_response.status_code == 200
+    assert heartbeat_response.json()["durum"] == "connected"
+
+    devices_response = client.get("/devices")
+    device = devices_response.json()[0]
+
+    assert device["status"] == "online"
+    assert device["ip_address"] == "192.168.1.10"
+
+
+def test_heartbeat_rejects_invalid_token(client):
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:11",
+            "board_name": "Güvenlik Test Tahtası",
+        },
+    )
+
+    device_id = created.json()["id"]
+
+    client.post(
+        f"/devices/{device_id}/agent-token"
+    )
+
+    response = client.post(
+        "/agent/heartbeat",
+        headers={"X-Agent-Token": "wrong-token"},
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:11",
+            "agent_version": "1.0.0",
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_heartbeat_rejects_unknown_board(client):
+    response = client.post(
+        "/agent/heartbeat",
+        headers={"X-Agent-Token": "unknown-token"},
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:99",
+            "agent_version": "1.0.0",
+        },
+    )
+
+    assert response.status_code == 404
