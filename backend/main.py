@@ -57,6 +57,11 @@ app.add_middleware(
 
 @app.get("/")
 def ana_sayfa():
+    index_file = FRONTEND_DIR / "index.html"
+
+    if index_file.exists():
+        return FileResponse(index_file)
+
     return {
         "uygulama": "Akıllı Tahta Yönetim Sistemi",
         "durum": "çalışıyor",
@@ -243,4 +248,11 @@ def cihaz_yedegini_yukle(
         updated=guncellenen,
         not_found=bulunamayan,
         message="Yedek geri yükleme işlemi tamamlandı.",
+    )
+# Web panelinin statik dosyalarını sun
+if FRONTEND_DIR.exists():
+    app.mount(
+        "/",
+        StaticFiles(directory=FRONTEND_DIR, html=True),
+        name="frontend",
     )
