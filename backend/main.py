@@ -33,6 +33,8 @@ BUNDLE_DIR = Path(
 FRONTEND_DIR = BUNDLE_DIR / "dist"
 
 # Veritabanı tablolarını oluştur
+Base.metadata.create_all(bind=engine)
+
 # Mevcut veritabanını güvenli şekilde güncelle
 device_columns = {
     column["name"]
