@@ -5,7 +5,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-
+import hashlib
 
 if os.name == "nt":
     CONFIG_DIR = Path(os.getenv("APPDATA", Path.home()))
@@ -60,3 +60,26 @@ def verify_admin_token(
         )
 
     return True
+def hash_agent_token(token: str) -> str:
+    return hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+
+def create_agent_token() -> tuple[str, str]:
+    token = secrets.token_urlsafe(32)
+    token_hash = hash_agent_token(token)
+
+    return token, token_hash
+
+
+def verify_agent_token(
+    token: str,
+    stored_hash: str,
+) -> bool:
+    token_hash = hash_agent_token(token)
+
+    return secrets.compare_digest(
+        token_hash,
+        stored_hash,
+    )
