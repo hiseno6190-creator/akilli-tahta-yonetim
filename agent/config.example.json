@@ -1,0 +1,6 @@
+
+{
+  "server_url": "https://SUNUCU_ADRESI",
+  "agent_token": "BURAYA_TAHTAYA_OZEL_ANAHTAR",
+  "interval_seconds": 60
+}
