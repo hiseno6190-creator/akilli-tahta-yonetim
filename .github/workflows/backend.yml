@@ -45,4 +45,4 @@ jobs:
         
       - name: Tahta ajanı otomatik testleri
         working-directory: .
-        run: pytest -v agent/test_agent.py
+        run: pytest -v agent/test_agent.py agent/test_identity.py
