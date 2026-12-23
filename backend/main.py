@@ -4,6 +4,7 @@ from security import verify_admin_token
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
+from sqlalchemy import inspect, text
 import sys
 from pathlib import Path
 
@@ -32,7 +33,20 @@ BUNDLE_DIR = Path(
 FRONTEND_DIR = BUNDLE_DIR / "dist"
 
 # Veritabanı tablolarını oluştur
-Base.metadata.create_all(bind=engine)
+# Mevcut veritabanını güvenli şekilde güncelle
+device_columns = {
+    column["name"]
+    for column in inspect(engine).get_columns("devices")
+}
+
+if "agent_token_hash" not in device_columns:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "ALTER TABLE devices "
+                "ADD COLUMN agent_token_hash VARCHAR(64)"
+            )
+        )
 
 
 app = FastAPI(
