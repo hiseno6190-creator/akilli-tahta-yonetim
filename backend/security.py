@@ -1,4 +1,3 @@
-
 import os
 import secrets
 from pathlib import Path
@@ -8,8 +7,24 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 
-BASE_DIR = Path(__file__).resolve().parent
-load_dotenv(BASE_DIR / ".env")
+if os.name == "nt":
+    CONFIG_DIR = Path(os.getenv("APPDATA", Path.home()))
+    CONFIG_DIR = CONFIG_DIR / "AkilliTahtaYonetim"
+else:
+    CONFIG_DIR = Path.home() / ".akilli-tahta-yonetim"
+
+CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+
+CONFIG_FILE = CONFIG_DIR / ".env"
+
+# Önce bilgisayardaki yerel ayar dosyasını oku.
+if CONFIG_FILE.exists():
+    load_dotenv(CONFIG_FILE)
+else:
+    # Geliştirme ortamında eski konumu da destekle.
+    BASE_DIR = Path(__file__).resolve().parent
+    load_dotenv(BASE_DIR / ".env")
+
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
