@@ -1,6 +1,8 @@
+
 import argparse
 import json
 import logging
+import os
 import platform
 import socket
 import time
@@ -14,11 +16,67 @@ AGENT_VERSION = "1.0.0"
 DEFAULT_INTERVAL = 60
 
 
+def get_default_config_path():
+    """İşletim sistemine göre varsayılan ayar dosyasını belirle."""
+    if os.name == "nt":
+        base_dir = Path(
+            os.getenv("PROGRAMDATA", r"C:\ProgramData")
+        )
+        return base_dir / "AkilliTahtaAgent" / "config.json"
+
+    return Path("/etc/akilli-tahta-agent/config.json")
+
+
+def load_config(config_path):
+    """Sunucu ve ajan anahtarını yerel JSON dosyasından oku."""
+    path = Path(config_path)
+
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Ayar dosyası bulunamadı: {path}"
+        )
+
+    with path.open("r", encoding="utf-8") as file:
+        config = json.load(file)
+
+    if not isinstance(config, dict):
+        raise ValueError("Ayar dosyasının içeriği geçersiz.")
+
+    server_url = config.get("server_url")
+    token = config.get("agent_token")
+    interval = config.get("interval_seconds", DEFAULT_INTERVAL)
+
+    if not isinstance(server_url, str) or not server_url.strip():
+        raise ValueError("server_url ayarı eksik veya geçersiz.")
+
+    if not isinstance(token, str) or not token.strip():
+        raise ValueError("agent_token ayarı eksik veya geçersiz.")
+
+    parsed = urlparse(server_url)
+
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Sunucu adresi geçersiz.")
+
+    if isinstance(interval, bool) or not isinstance(interval, int):
+        raise ValueError("interval_seconds tam sayı olmalıdır.")
+
+    if interval < 30:
+        raise ValueError("Bağlantı aralığı en az 30 saniye olmalıdır.")
+
+    return {
+        "server_url": server_url.rstrip("/"),
+        "agent_token": token,
+        "interval_seconds": interval,
+    }
+
+
 def get_mac_address():
     mac = uuid.getnode()
 
     if (mac >> 40) & 1:
-        raise RuntimeError("Geçerli bir fiziksel MAC adresi bulunamadı.")
+        raise RuntimeError(
+            "Geçerli bir fiziksel MAC adresi bulunamadı."
+        )
 
     return ":".join(
         f"{(mac >> shift) & 0xff:02X}"
@@ -33,7 +91,9 @@ def get_local_ip(server_url):
     if not host:
         raise ValueError("Sunucu adresi geçersiz.")
 
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    port = parsed.port or (
+        443 if parsed.scheme == "https" else 80
+    )
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
@@ -55,7 +115,7 @@ def send_heartbeat(server_url, token):
     body = json.dumps(data).encode("utf-8")
 
     request = urllib.request.Request(
-        server_url.rstrip("/") + "/agent/heartbeat",
+        server_url + "/agent/heartbeat",
         data=body,
         headers={
             "Content-Type": "application/json",
@@ -65,9 +125,15 @@ def send_heartbeat(server_url, token):
     )
 
     with urllib.request.urlopen(request, timeout=15) as response:
-        result = json.loads(response.read().decode("utf-8"))
+        result = json.loads(
+            response.read().decode("utf-8")
+        )
 
-    logging.info("Bağlantı başarılı: %s", result.get("tahta", "Tahta"))
+    logging.info(
+        "Bağlantı başarılı: %s",
+        result.get("tahta", "Tahta")
+    )
+
     return result
 
 
@@ -76,17 +142,18 @@ def main():
         description="Akıllı Tahta Yönetim Ajanı"
     )
 
-    parser.add_argument("--server", required=True)
-    parser.add_argument("--token", required=True)
-    parser.add_argument("--interval", type=int, default=DEFAULT_INTERVAL)
+    parser.add_argument(
+        "--config",
+        default=str(get_default_config_path()),
+        help="Ajan ayar dosyasının konumu",
+    )
 
     args = parser.parse_args()
 
-    if not args.server.startswith("https://") and not args.server.startswith("http://"):
-        parser.error("Sunucu adresi http:// veya https:// ile başlamalı.")
-
-    if args.interval < 30:
-        parser.error("Bağlantı aralığı en az 30 saniye olmalıdır.")
+    try:
+        config = load_config(args.config)
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        parser.error(f"Ajan ayarları okunamadı: {error}")
 
     logging.basicConfig(
         level=logging.INFO,
@@ -98,13 +165,19 @@ def main():
 
     while True:
         try:
-            send_heartbeat(args.server, args.token)
+            send_heartbeat(
+                config["server_url"],
+                config["agent_token"],
+            )
         except urllib.error.HTTPError as error:
-            logging.error("Sunucu HTTP hatası: %s", error.code)
+            logging.error(
+                "Sunucu HTTP hatası: %s",
+                error.code
+            )
         except Exception as error:
             logging.error("Bağlantı kurulamadı: %s", error)
 
-        time.sleep(args.interval)
+        time.sleep(config["interval_seconds"])
 
 
 if __name__ == "__main__":
