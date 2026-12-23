@@ -3,22 +3,24 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from agent import get_mac_address, get_local_ip, send_heartbeat
+from agent.agent import get_mac_address, get_local_ip, send_heartbeat
 
 
 class AgentTests(unittest.TestCase):
 
-    @patch("agent.uuid.getnode", return_value=0x001122334455)
+    @patch("agent.agent.uuid.getnode", return_value=0x001122334455)
     def test_mac_address_format(self, mock_mac):
-        result = get_mac_address()
-        self.assertEqual(result, "00:11:22:33:44:55")
+        self.assertEqual(
+            get_mac_address(),
+            "00:11:22:33:44:55"
+        )
 
-    @patch("agent.uuid.getnode", return_value=0x011122334455)
+    @patch("agent.agent.uuid.getnode", return_value=0x011122334455)
     def test_invalid_mac_address(self, mock_mac):
         with self.assertRaises(RuntimeError):
             get_mac_address()
 
-    @patch("agent.socket.socket")
+    @patch("agent.agent.socket.socket")
     def test_local_ip(self, mock_socket):
         sock = mock_socket.return_value
         sock.getsockname.return_value = ("192.168.1.20", 0)
@@ -28,9 +30,9 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result, "192.168.1.20")
         sock.close.assert_called_once()
 
-    @patch("agent.urllib.request.urlopen")
-    @patch("agent.get_local_ip", return_value="192.168.1.20")
-    @patch("agent.get_mac_address", return_value="00:11:22:33:44:55")
+    @patch("agent.agent.urllib.request.urlopen")
+    @patch("agent.agent.get_local_ip", return_value="192.168.1.20")
+    @patch("agent.agent.get_mac_address", return_value="00:11:22:33:44:55")
     def test_heartbeat_request(
         self, mock_mac, mock_ip, mock_urlopen
     ):
