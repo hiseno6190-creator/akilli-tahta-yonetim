@@ -1,6 +1,6 @@
 
 from datetime import datetime, timezone
-from security import verify_admin_token
+from security import verify_admin_token, create_agent_token
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -189,7 +189,39 @@ def cihaz_guncelle(
     db.refresh(mevcut_cihaz)
 
     return mevcut_cihaz
+# Kayıtlı tahtaya özel ajan anahtarı oluştur
+@app.post(
+    "/devices/{device_id}/agent-token",
+    dependencies=[Depends(verify_admin_token)],
+)
+def ajan_anahtari_olustur(
+    device_id: int,
+    db: Session = Depends(get_db),
+):
+    cihaz = (
+        db.query(Device)
+        .filter(Device.id == device_id)
+        .first()
+    )
 
+    if cihaz is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cihaz bulunamadı.",
+        )
+
+    token, token_hash = create_agent_token()
+
+    cihaz.agent_token_hash = token_hash
+
+    db.commit()
+
+    return {
+        "device_id": cihaz.id,
+        "board_name": cihaz.board_name,
+        "agent_token": token,
+        "message": "Ajan anahtarı oluşturuldu. Bu anahtarı güvenli bir yere kaydedin.",
+    }
 
 # Tahta adlarının JSON yedeğini oluştur
 @app.get(
