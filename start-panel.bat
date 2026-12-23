@@ -1,4 +1,3 @@
-
 @echo off
 title Akilli Tahta Yonetim Paneli
 
@@ -28,9 +27,9 @@ if not exist "node_modules" (
 
 echo.
 echo Panel baslatiliyor...
-echo Adres: http://127.0.0.1:5173
+echo Tarayici otomatik acilacak.
 echo.
 
-call npm run dev -- --host 127.0.0.1
+call npm run dev -- --host 127.0.0.1 --open
 
 pause
