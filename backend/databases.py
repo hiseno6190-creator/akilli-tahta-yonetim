@@ -1,27 +1,33 @@
-
+import os
 from pathlib import Path
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-# Veritabanı dosyasının konumu
-BASE_DIR = Path(__file__).resolve().parent
-DATABASE_URL = f"sqlite:///{BASE_DIR / 'akilli_tahta.db'}"
 
-# SQLite bağlantısı
+# Windows'ta okul verilerini kullanıcının uygulama
+# verileri klasöründe sakla.
+if os.name == "nt":
+    DATA_DIR = Path(os.getenv("APPDATA", Path.home()))
+    DATA_DIR = DATA_DIR / "AkilliTahtaYonetim"
+else:
+    DATA_DIR = Path.home() / ".akilli-tahta-yonetim"
+
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+DATABASE_URL = f"sqlite:///{DATA_DIR / 'akilli_tahta.db'}"
+
 engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False},
 )
 
-# Veritabanı oturumları
 SessionLocal = sessionmaker(
     autocommit=False,
     autoflush=False,
     bind=engine,
 )
 
-# Veri modellerinin temel sınıfı
 Base = declarative_base()
 
 
