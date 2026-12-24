@@ -5,7 +5,7 @@ from security import (
     create_agent_token,
     verify_agent_token,
 )
-from fastapi import FastAPI, Depends, HTTPException, status, Header
+from fastapi import FastAPI, Depends, HTTPException, status, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
@@ -14,7 +14,7 @@ import logging
 import os
 from pathlib import Path
 
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import models
 from network_scanner import get_local_networks, scan_local_network
@@ -83,7 +83,33 @@ app = FastAPI(
     description="Okuldaki yetkili akıllı tahtaların yönetim sunucusu.",
     version="0.1.0",
 )
+# Windows hata kayıt sistemi
+LOG_DIR = Path(os.getenv("APPDATA", str(Path.home())))
+LOG_DIR = LOG_DIR / "AkilliTahtaYonetim"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 
+logging.basicConfig(
+    filename=str(LOG_DIR / "uygulama-hata.log"),
+    level=logging.ERROR,
+    format="%(asctime)s %(levelname)s %(message)s",
+    encoding="utf-8",
+)
+
+# Beklenmeyen API hatalarını dosyaya kaydet
+@app.exception_handler(Exception)
+async def beklenmeyen_hata(request: Request, exc: Exception):
+    logging.exception(
+        "API HATASI: %s %s",
+        request.method,
+        request.url.path,
+    )
+
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "Sunucu hatası. Ayrıntılar hata kayıt dosyasına yazıldı."
+        },
+    )
 
 # Geliştirme aşamasında yerel arayüz bağlantısına izin ver.
 app.add_middleware(
