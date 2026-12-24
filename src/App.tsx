@@ -110,6 +110,7 @@ function App() {
   const [scanResults, setScanResults] = useState<ScannedDevice[]>([]);
   const [scanning, setScanning] = useState(false);
   const [selectedBoardIds, setSelectedBoardIds] = useState<number[]>([]);
+  const [showBulkRestartInfo, setShowBulkRestartInfo] = useState(false);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
 
   
