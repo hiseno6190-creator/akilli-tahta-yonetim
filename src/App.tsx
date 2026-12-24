@@ -157,6 +157,42 @@ function App() {
     }
   }
 
+  async function scanLocalNetwork() {
+    if (!selectedNetwork) {
+      setError('Önce taranacak ağı seçin.');
+      return;
+    }
+
+    setScanning(true);
+    setError('');
+    setScanResults([]);
+
+    try {
+      const data = await apiRequest('/network/scan', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          network: selectedNetwork,
+        }),
+      });
+
+      setScanResults(data.devices || []);
+      setSuccess(
+        `Tarama tamamlandı. ${data.found_count || 0} cihaz bulundu.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Ağ taraması başarısız oldu.'
+      );
+    } finally {
+      setScanning(false);
+    }
+  }
+
     async function connectAdmin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
