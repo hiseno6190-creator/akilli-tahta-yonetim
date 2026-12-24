@@ -402,3 +402,74 @@ def test_heartbeat_rejects_uuid_used_by_another_device(client):
     )
 
     assert second_response.status_code == 409
+
+def test_network_interfaces_requires_admin_token(client):
+    response = client.get(
+        "/network/interfaces",
+        headers={"Authorization": ""},
+    )
+
+    assert response.status_code == 401
+
+
+def test_network_interfaces(client, monkeypatch):
+    monkeypatch.setattr(
+        "main.get_local_networks",
+        lambda: [
+            {
+                "interface": "Ethernet",
+                "ip_address": "192.168.1.10",
+                "network": "192.168.1.0/24",
+                "netmask": "255.255.255.0",
+            }
+        ],
+    )
+
+    response = client.get("/network/interfaces")
+
+    assert response.status_code == 200
+    assert len(response.json()["networks"]) == 1
+    assert response.json()["networks"][0]["network"] == "192.168.1.0/24"
+
+
+def test_network_scan(client, monkeypatch):
+    monkeypatch.setattr(
+        "main.scan_local_network",
+        lambda network: {
+            "network": network,
+            "scanned_hosts": 254,
+            "found_count": 1,
+            "devices": [
+                {
+                    "ip_address": "192.168.1.20",
+                    "mac_address": "AA:BB:CC:DD:EE:20",
+                    "responds_to_ping": True,
+                }
+            ],
+        },
+    )
+
+    response = client.post(
+        "/network/scan",
+        json={"network": "192.168.1.0/24"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["found_count"] == 1
+
+
+def test_network_scan_rejects_invalid_network(client, monkeypatch):
+    def invalid_scan(network):
+        raise ValueError("Yalnızca bu bilgisayarın bağlı olduğu yerel ağ taranabilir.")
+
+    monkeypatch.setattr(
+        "main.scan_local_network",
+        invalid_scan,
+    )
+
+    response = client.post(
+        "/network/scan",
+        json={"network": "10.0.0.0/24"},
+    )
+
+    assert response.status_code == 400
