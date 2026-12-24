@@ -891,12 +891,11 @@ useEffect(() => {
       </button>
 
       <button
-        className="secondary-button"
-        disabled
-        title="Tahtalara ajan kurulduktan sonra etkinleştirilecek."
-      >
-        Toplu Yeniden Başlat
-      </button>
+  className="secondary-button"
+  onClick={() => setShowBulkRestartInfo(true)}
+>
+  Toplu Yeniden Başlat
+</button>
     </div>
   </div>
 )}
