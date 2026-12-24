@@ -649,7 +649,10 @@ function App() {
   ) : device.mac_address ? (
     <button
       className="secondary-button"
-      onClick={() => openNewForm(device)}
+      onClick={() => {
+  openNewForm(device);
+  setActivePage('boards');
+}}
     >
       Tahtaya Kaydet
     </button>
