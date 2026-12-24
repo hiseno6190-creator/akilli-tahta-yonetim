@@ -1,118 +1,145 @@
 
+import json
 import tempfile
 import unittest
-import uuid
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
-from agent.identity import (
-    get_device_identity,
-    get_or_create_device_id,
-    get_physical_mac_address,
+from agent.agent import (
+    get_mac_address,
+    get_local_ip,
+    load_config,
+    send_heartbeat,
 )
 
 
-class IdentityTests(unittest.TestCase):
+class AgentTests(unittest.TestCase):
 
-    def test_first_run_creates_identity(self):
+    def create_config(self, data):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+
+        config_path = Path(temp_dir.name) / "config.json"
+        config_path.write_text(
+            json.dumps(data),
+            encoding="utf-8"
+        )
+
+        return config_path
+
+    def test_valid_config(self):
+        path = self.create_config({
+            "server_url": "http://127.0.0.1:8000/",
+            "agent_token": "test-token",
+            "interval_seconds": 60,
+        })
+
+        config = load_config(path)
+
+        self.assertEqual(
+            config["server_url"],
+            "http://127.0.0.1:8000"
+        )
+        self.assertEqual(config["agent_token"], "test-token")
+        self.assertEqual(config["interval_seconds"], 60)
+
+    def test_missing_token(self):
+        path = self.create_config({
+            "server_url": "http://127.0.0.1:8000"
+        })
+
+        with self.assertRaises(ValueError):
+            load_config(path)
+
+    def test_invalid_server_url(self):
+        path = self.create_config({
+            "server_url": "sunucu-adresi",
+            "agent_token": "test-token",
+        })
+
+        with self.assertRaises(ValueError):
+            load_config(path)
+
+    def test_interval_below_minimum(self):
+        path = self.create_config({
+            "server_url": "http://127.0.0.1:8000",
+            "agent_token": "test-token",
+            "interval_seconds": 10,
+        })
+
+        with self.assertRaises(ValueError):
+            load_config(path)
+
+    def test_missing_config_file(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            path = Path(temp_dir) / "identity.json"
-            device_id = get_or_create_device_id(path)
+            path = Path(temp_dir) / "missing.json"
 
-            self.assertTrue(path.exists())
-            self.assertEqual(str(uuid.UUID(device_id)), device_id)
+            with self.assertRaises(FileNotFoundError):
+                load_config(path)
 
-    def test_identity_is_stable_after_restart(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            path = Path(temp_dir) / "identity.json"
+    @patch("agent.agent.uuid.getnode", return_value=0x001122334455)
+    def test_mac_address_format(self, mock_mac):
+        self.assertEqual(
+            get_mac_address(),
+            "00:11:22:33:44:55"
+        )
 
-            first_id = get_or_create_device_id(path)
-            second_id = get_or_create_device_id(path)
+    @patch("agent.agent.uuid.getnode", return_value=0x011122334455)
+    def test_invalid_mac_address(self, mock_mac):
+        with self.assertRaises(RuntimeError):
+            get_mac_address()
 
-            self.assertEqual(first_id, second_id)
+    @patch("agent.agent.socket.socket")
+    def test_local_ip(self, mock_socket):
+        sock = mock_socket.return_value
+        sock.getsockname.return_value = ("192.168.1.20", 0)
 
-    def test_two_boards_get_different_identities(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            board_a = Path(temp_dir) / "board_a.json"
-            board_b = Path(temp_dir) / "board_b.json"
+        result = get_local_ip("http://127.0.0.1:8000")
 
-            first_id = get_or_create_device_id(board_a)
-            second_id = get_or_create_device_id(board_b)
+        self.assertEqual(result, "192.168.1.20")
+        sock.close.assert_called_once()
 
-            self.assertNotEqual(first_id, second_id)
+    @patch("agent.agent.urllib.request.urlopen")
+    @patch("agent.agent.get_local_ip", return_value="192.168.1.20")
+    @patch("agent.agent.get_mac_address", return_value="00:11:22:33:44:55")
+    def test_heartbeat_request(
+        self, mock_mac, mock_ip, mock_urlopen
+    ):
+        response = MagicMock()
+        response.read.return_value = json.dumps({
+            "durum": "connected",
+            "tahta": "Test Tahtası"
+        }).encode("utf-8")
 
-    def create_interface(self, root, name, mac, state, physical=True):
-        interface = root / name
-        interface.mkdir(parents=True)
+        mock_urlopen.return_value.__enter__.return_value = response
 
-        if physical:
-            (interface / "device").mkdir()
+        result = send_heartbeat(
+            "http://127.0.0.1:8000",
+            "test-token"
+        )
 
-        (interface / "address").write_text(mac, encoding="utf-8")
-        (interface / "operstate").write_text(state, encoding="utf-8")
+        self.assertEqual(result["durum"], "connected")
 
-    def test_detects_single_active_physical_mac(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            self.create_interface(
-                root, "enp1s0", "AA:BB:CC:DD:EE:01", "up"
-            )
-            self.create_interface(
-                root, "lo", "00:00:00:00:00:00", "unknown",
-                physical=False,
-            )
+        request = mock_urlopen.call_args[0][0]
 
-            self.assertEqual(
-                get_physical_mac_address(root),
-                "AA:BB:CC:DD:EE:01",
-            )
+        self.assertEqual(
+            request.full_url,
+            "http://127.0.0.1:8000/agent/heartbeat"
+        )
+        self.assertEqual(
+            request.get_header("X-agent-token"),
+            "test-token"
+        )
 
-    def test_ignores_virtual_interfaces(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            self.create_interface(
-                root, "enp1s0", "AA:BB:CC:DD:EE:01", "up"
-            )
-            self.create_interface(
-                root, "docker0", "02:42:AC:11:00:02", "up",
-                physical=False,
-            )
-
-            self.assertEqual(
-                get_physical_mac_address(root),
-                "AA:BB:CC:DD:EE:01",
-            )
-
-    def test_rejects_multiple_active_physical_interfaces(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            self.create_interface(
-                root, "enp1s0", "AA:BB:CC:DD:EE:01", "up"
-            )
-            self.create_interface(
-                root, "enp2s0", "AA:BB:CC:DD:EE:02", "up"
-            )
-
-            with self.assertRaises(RuntimeError):
-                get_physical_mac_address(root)
-
-    def test_combined_identity_contains_uuid_and_mac(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir) / "net"
-            root.mkdir()
-            self.create_interface(
-                root, "enp1s0", "AA:BB:CC:DD:EE:01", "up"
-            )
-            identity_path = Path(temp_dir) / "identity.json"
-
-            identity = get_device_identity(identity_path, root)
-
-            self.assertEqual(
-                identity["mac_address"], "AA:BB:CC:DD:EE:01"
-            )
-            self.assertEqual(
-                str(uuid.UUID(identity["device_id"])),
-                identity["device_id"],
-            )
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(
+            payload["mac_address"],
+            "00:11:22:33:44:55"
+        )
+        self.assertEqual(
+            payload["ip_address"],
+            "192.168.1.20"
+        )
 
 
 if __name__ == "__main__":
