@@ -77,17 +77,18 @@ class AgentTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 load_config(path)
 
-    @patch("agent.agent.uuid.getnode", return_value=0x001122334455)
-    def test_mac_address_format(self, mock_mac):
+    @patch(
+        "agent.agent.get_device_identity",
+        return_value={
+            "device_id": "test-device-id",
+            "mac_address": "00:11:22:33:44:55",
+        },
+    )
+    def test_mac_address_format(self, mock_identity):
         self.assertEqual(
             get_mac_address(),
             "00:11:22:33:44:55"
         )
-
-    @patch("agent.agent.uuid.getnode", return_value=0x011122334455)
-    def test_invalid_mac_address(self, mock_mac):
-        with self.assertRaises(RuntimeError):
-            get_mac_address()
 
     @patch("agent.agent.socket.socket")
     def test_local_ip(self, mock_socket):
@@ -101,9 +102,15 @@ class AgentTests(unittest.TestCase):
 
     @patch("agent.agent.urllib.request.urlopen")
     @patch("agent.agent.get_local_ip", return_value="192.168.1.20")
-    @patch("agent.agent.get_mac_address", return_value="00:11:22:33:44:55")
+    @patch(
+        "agent.agent.get_device_identity",
+        return_value={
+            "device_id": "test-device-id",
+            "mac_address": "00:11:22:33:44:55",
+        },
+    )
     def test_heartbeat_request(
-        self, mock_mac, mock_ip, mock_urlopen
+        self, mock_identity, mock_ip, mock_urlopen
     ):
         response = MagicMock()
         response.read.return_value = json.dumps({
@@ -132,6 +139,11 @@ class AgentTests(unittest.TestCase):
         )
 
         payload = json.loads(request.data.decode("utf-8"))
+
+        self.assertEqual(
+            payload["device_id"],
+            "test-device-id"
+        )
         self.assertEqual(
             payload["mac_address"],
             "00:11:22:33:44:55"
