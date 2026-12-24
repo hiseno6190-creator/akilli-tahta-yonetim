@@ -285,18 +285,43 @@ def ajan_baglanti_bildirimi(
             detail="Geçersiz ajan anahtarı.",
         )
 
+    gelen_device_id = str(heartbeat.device_id)
+
+    if cihaz.device_id and cihaz.device_id != gelen_device_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cihaz UUID kimliği kayıtlı kimlikle eşleşmiyor.",
+        )
+
+    baska_cihaz = (
+        db.query(Device)
+        .filter(
+            Device.device_id == gelen_device_id,
+            Device.id != cihaz.id,
+        )
+        .first()
+    )
+
+    if baska_cihaz:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu UUID başka bir tahtaya kayıtlı.",
+        )
+
+    cihaz.device_id = gelen_device_id
     cihaz.ip_address = heartbeat.ip_address
     cihaz.operating_system = heartbeat.operating_system
     cihaz.agent_version = heartbeat.agent_version
     cihaz.status = "online"
-    cihaz.last_seen = datetime.utcnow()
+    cihaz.last_seen = datetime.now(timezone.utc)
 
     db.commit()
 
     return {
         "durum": "connected",
         "tahta": cihaz.board_name,
-        "mesaj": "Tahta bağlantısı doğrulandı.",
+        "device_id": gelen_device_id,
+        "mesaj": "Tahta bağlantısı ve cihaz kimliği doğrulandı.",
     }
 # Tahta adlarının JSON yedeğini oluştur
 @app.get(
