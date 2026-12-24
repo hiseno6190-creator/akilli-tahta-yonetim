@@ -141,6 +141,11 @@ function toggleAllBoards() {
     try {
       const data = await apiRequest('/devices');
       setBoards(data);
+setSelectedBoardIds((current) =>
+  current.filter((id) =>
+    data.some((board: Board) => board.id === id)
+  )
+);
       setApiOnline(true);
     } catch (err) {
       setApiOnline(false);
@@ -235,6 +240,11 @@ function toggleAllBoards() {
       const data = await apiRequest('/devices');
 
       setBoards(data);
+setSelectedBoardIds((current) =>
+  current.filter((id) =>
+    data.some((board: Board) => board.id === id)
+  )
+);
       setApiOnline(true);
       setIsAuthenticated(true);
       setAdminTokenInput('');
