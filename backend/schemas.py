@@ -1,5 +1,6 @@
 
 import re
+from uuid import UUID
 from datetime import datetime
 
 from pydantic import (
@@ -102,6 +103,7 @@ class DeviceResponse(BaseModel):
     registered_at: datetime
     last_seen: datetime | None
 class AgentHeartbeat(BaseModel):
+    device_id: UUID
     mac_address: str
     ip_address: str | None = None
     operating_system: str | None = None
