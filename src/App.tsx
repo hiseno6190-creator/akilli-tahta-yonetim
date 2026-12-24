@@ -248,13 +248,17 @@ function App() {
     );
   }, [boards, search]);
 
-  function openNewForm() {
-    setEditingBoard(null);
-    setForm(emptyForm);
-    setError('');
-    setSuccess('');
-    setShowForm(true);
-  }
+  function openNewForm(device?: ScannedDevice) {
+  setEditingBoard(null);
+  setForm({
+    ...emptyForm,
+    mac_address: device?.mac_address || '',
+    ip_address: device?.ip_address || '',
+  });
+  setError('');
+  setSuccess('');
+  setShowForm(true);
+}
 
   function openEditForm(board: Board) {
     setEditingBoard(board);
