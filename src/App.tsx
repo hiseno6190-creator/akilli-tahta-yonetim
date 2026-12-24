@@ -909,12 +909,7 @@ useEffect(() => {
         type="checkbox"
         ref={selectAllCheckboxRef}
         aria-label="Görüntülenen tüm tahtaları seç"
-        checked={
-          filteredBoards.length > 0 &&
-          filteredBoards.every((board) =>
-            selectedBoardIds.includes(board.id)
-          )
-        }
+        checked={allVisibleBoardsSelected}
         onChange={toggleAllBoards}
       />
     </th>
