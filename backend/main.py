@@ -28,7 +28,7 @@ from schemas import (
     AgentHeartbeat,
     NetworkScanRequest,
 )
-)
+
 # Derlenmiş web panelinin bulunduğu klasör
 BUNDLE_DIR = Path(
     getattr(
