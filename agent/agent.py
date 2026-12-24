@@ -8,11 +8,12 @@ import socket
 import time
 import urllib.error
 import urllib.request
-import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-AGENT_VERSION = "1.0.0"
+from agent.identity import get_device_identity
+
+AGENT_VERSION = "1.1.0"
 DEFAULT_INTERVAL = 60
 
 
@@ -28,7 +29,7 @@ def get_default_config_path():
 
 
 def load_config(config_path):
-    """Sunucu ve ajan anahtarını yerel JSON dosyasından oku."""
+    """Sunucu ve geçiş aşamasındaki ajan ayarlarını oku."""
     path = Path(config_path)
 
     if not path.is_file():
@@ -71,20 +72,13 @@ def load_config(config_path):
 
 
 def get_mac_address():
-    mac = uuid.getnode()
-
-    if (mac >> 40) & 1:
-        raise RuntimeError(
-            "Geçerli bir fiziksel MAC adresi bulunamadı."
-        )
-
-    return ":".join(
-        f"{(mac >> shift) & 0xff:02X}"
-        for shift in range(40, -1, -8)
-    )
+    """Yeni kimlik modülünden fiziksel MAC adresini al."""
+    identity = get_device_identity()
+    return identity["mac_address"]
 
 
 def get_local_ip(server_url):
+    """Sunucuya giden ağ arayüzünün yerel IP adresini bul."""
     parsed = urlparse(server_url)
     host = parsed.hostname
 
@@ -105,8 +99,12 @@ def get_local_ip(server_url):
 
 
 def send_heartbeat(server_url, token):
+    """Tahtanın kimliğini ve bağlantı bilgilerini sunucuya gönder."""
+    identity = get_device_identity()
+
     data = {
-        "mac_address": get_mac_address(),
+        "device_id": identity["device_id"],
+        "mac_address": identity["mac_address"],
         "ip_address": get_local_ip(server_url),
         "operating_system": platform.system(),
         "agent_version": AGENT_VERSION,
