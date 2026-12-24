@@ -132,6 +132,31 @@ function App() {
     }
   }
 
+  async function loadLocalNetworks() {
+    setError('');
+    setLocalNetworks([]);
+    setSelectedNetwork('');
+
+    try {
+      const data = await apiRequest('/network/interfaces');
+      const networks: LocalNetwork[] = data.networks || [];
+
+      setLocalNetworks(networks);
+
+      if (networks.length > 0) {
+        setSelectedNetwork(networks[0].network);
+      } else {
+        setError('Bu bilgisayarda taranabilecek yerel ağ bulunamadı.');
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Yerel ağlar yüklenemedi.'
+      );
+    }
+  }
+
     async function connectAdmin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
