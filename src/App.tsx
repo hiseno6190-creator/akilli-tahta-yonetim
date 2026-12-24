@@ -641,43 +641,7 @@ function toggleAllBoards() {
                   <div className="section-heading" style={{ marginTop: '28px' }}>
                     <h2>Bulunan Cihazlar ({scanResults.length})</h2>
                   </div>
-                  {selectedBoardIds.length > 0 && (
-  <div
-    style={{
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      flexWrap: 'wrap',
-      gap: '12px',
-      padding: '14px 18px',
-      marginBottom: '12px',
-      background: '#eff6ff',
-      border: '1px solid #bfdbfe',
-      borderRadius: '8px',
-    }}
-  >
-    <strong>
-      {selectedBoardIds.length} tahta seçildi
-    </strong>
-
-    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-      <button
-        className="secondary-button"
-        onClick={() => setSelectedBoardIds([])}
-      >
-        Seçimi Temizle
-      </button>
-
-      <button
-        className="secondary-button"
-        disabled
-        title="Bu işlem, tahtalara ajan kurulduktan sonra etkinleştirilecek."
-      >
-        Toplu Yeniden Başlat
-      </button>
-    </div>
-  </div>
-)}
+                  
 
                   <div className="table-scroll">
                     <table>
