@@ -117,7 +117,30 @@ def saglik_kontrolu():
         "sunucu": "aktif",
     }
 
+# Yerel ağları listele
+@app.get(
+    "/network/interfaces",
+    dependencies=[Depends(verify_admin_token)],
+)
+def aglari_listele():
+    return {
+        "networks": get_local_networks()
+    }
 
+
+# Seçilen yerel ağı tara
+@app.post(
+    "/network/scan",
+    dependencies=[Depends(verify_admin_token)],
+)
+def agi_tara(request: NetworkScanRequest):
+    try:
+        return scan_local_network(request.network)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        )
 # Kayıtlı tüm tahtaları listele
 @app.get(
     "/devices",
