@@ -864,7 +864,7 @@ function toggleAllBoards() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={6} className="empty-state">
+                      <td colSpan={7} className="empty-state">
                         Tahtalar yükleniyor...
                       </td>
                     </tr>
