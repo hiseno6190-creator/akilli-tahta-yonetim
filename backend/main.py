@@ -55,7 +55,24 @@ if "agent_token_hash" not in device_columns:
             )
         )
 
+# Yeni cihaz kimliği alanını mevcut veritabanına ekle.
+if "device_id" not in device_columns:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "ALTER TABLE devices "
+                "ADD COLUMN device_id VARCHAR(36)"
+            )
+        )
 
+# Cihaz kimliklerinin birbirinden farklı olmasını sağla.
+with engine.begin() as connection:
+    connection.execute(
+        text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS "
+            "ix_devices_device_id ON devices (device_id)"
+        )
+    )
 app = FastAPI(
     title="Akıllı Tahta Yönetim Sistemi API",
     description="Okuldaki yetkili akıllı tahtaların yönetim sunucusu.",
