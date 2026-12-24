@@ -561,6 +561,102 @@ function App() {
         </header>
 
         <section className="dashboard-content">
+                    {activePage === 'network' ? (
+            <div className="table-card" style={{ padding: '24px' }}>
+              <div className="section-heading">
+                <div>
+                  <h2>Yerel Ağ Taraması</h2>
+                  <span>Bu bilgisayarın bağlı olduğu yerel ağları tarayın.</span>
+                </div>
+              </div>
+
+              <button
+                className="primary-button"
+                onClick={loadLocalNetworks}
+                disabled={!apiOnline || scanning}
+              >
+                <Wifi size={18} />
+                Yerel Ağları Bul
+              </button>
+
+              {localNetworks.length > 0 && (
+                <div style={{ marginTop: '20px' }}>
+                  <label>
+                    Taranacak ağ
+                    <select
+                      value={selectedNetwork}
+                      onChange={(event) => setSelectedNetwork(event.target.value)}
+                      style={{ display: 'block', width: '100%', padding: '12px', marginTop: '8px' }}
+                    >
+                      {localNetworks.map((network) => (
+                        <option key={`${network.interface}-${network.network}`} value={network.network}>
+                          {network.interface} — {network.ip_address} — {network.network}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <button
+                    className="primary-button"
+                    style={{ marginTop: '16px' }}
+                    onClick={scanLocalNetwork}
+                    disabled={!apiOnline || scanning || !selectedNetwork}
+                  >
+                    <Search size={18} />
+                    {scanning ? 'Ağ Taranıyor...' : 'Taramayı Başlat'}
+                  </button>
+                </div>
+              )}
+
+              {scanning && <p>Bağlı cihazlar aranıyor, lütfen bekleyin...</p>}
+
+              {scanResults.length > 0 && (
+                <>
+                  <div className="section-heading" style={{ marginTop: '28px' }}>
+                    <h2>Bulunan Cihazlar ({scanResults.length})</h2>
+                  </div>
+
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>IP ADRESİ</th>
+                          <th>MAC ADRESİ</th>
+                          <th>DURUM</th>
+                          <th>KAYIT</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {scanResults.map((device) => {
+                          const registered = boards.some(
+                            (board) =>
+                              device.mac_address &&
+                              board.mac_address.toLowerCase() === device.mac_address.toLowerCase()
+                          );
+
+                          return (
+                            <tr key={device.ip_address}>
+                              <td>{device.ip_address}</td>
+                              <td>{device.mac_address || 'Bulunamadı'}</td>
+                              <td>{device.responds_to_ping ? 'Yanıt veriyor' : 'Yanıt yok'}</td>
+                              <td>{registered ? 'Kayıtlı tahta' : 'Yeni cihaz'}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {scanResults.length === 0 && !scanning && (
+                <p style={{ marginTop: '20px' }}>
+                  Henüz tarama sonucu yok. Önce yerel ağları bulun, ardından taramayı başlatın.
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
           <div className="welcome-banner">
             <div>
               <span className="eyebrow">MERKEZİ YÖNETİM</span>
