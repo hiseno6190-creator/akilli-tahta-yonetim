@@ -986,7 +986,41 @@ useEffect(() => {
               </span>
             </div>
           </div>
+{showBulkRestartInfo && (
+  <div className="modal-backdrop">
+    <div className="device-modal">
+      <div className="modal-heading">
+        <div>
+          <h2>Toplu Yeniden Başlatma</h2>
+          <p>{selectedBoardIds.length} tahta seçildi.</p>
+        </div>
+        <button
+          className="icon-button"
+          onClick={() => setShowBulkRestartInfo(false)}
+          aria-label="Pencereyi kapat"
+        >
+          <X size={19} />
+        </button>
+      </div>
 
+      <p>
+        Bu özellik henüz tahtalara komut göndermiyor.
+        Tahta ajanı ve güvenli bağlantı tamamlandığında
+        etkinleştirilecektir.
+      </p>
+
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => setShowBulkRestartInfo(false)}
+        >
+          Kapat
+        </button>
+      </div>
+    </div>
+  </div>
+)}
           {showForm && (
             <div className="modal-backdrop">
               <div className="device-modal">
