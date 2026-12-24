@@ -41,6 +41,19 @@ type BoardForm = {
   agent_version: string;
 };
 
+type LocalNetwork = {
+  interface: string;
+  ip_address: string;
+  network: string;
+  netmask: string;
+};
+
+type ScannedDevice = {
+  ip_address: string;
+  mac_address: string | null;
+  responds_to_ping: boolean;
+};
+
 const emptyForm: BoardForm = {
   mac_address: '',
   board_name: '',
@@ -91,6 +104,12 @@ function App() {
   const [form, setForm] = useState<BoardForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [activePage, setActivePage] = useState('overview');
+  
+  const [localNetworks, setLocalNetworks] = useState<LocalNetwork[]>([]);
+  const [selectedNetwork, setSelectedNetwork] = useState('');
+  const [scanResults, setScanResults] = useState<ScannedDevice[]>([]);
+  const [scanning, setScanning] = useState(false);
+  
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function loadBoards() {
