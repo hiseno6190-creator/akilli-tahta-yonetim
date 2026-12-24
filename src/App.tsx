@@ -405,36 +405,38 @@ function App() {
 
         <div className="menu-label">YÖNETİM</div>
 
+        
         <nav>
-          <a className="menu-item active">
+          <a href="#" className={`menu-item ${activePage === 'overview' ? 'active' : ''}`} onClick={(event) => { event.preventDefault(); setActivePage('overview'); }}>
             <LayoutDashboard size={19} />
             <span>Genel Bakış</span>
           </a>
-          <a className="menu-item">
+          <a href="#" className={`menu-item ${activePage === 'boards' ? 'active' : ''}`} onClick={(event) => { event.preventDefault(); setActivePage('boards'); }}>
             <Monitor size={19} />
             <span>Akıllı Tahtalar</span>
           </a>
-          <a className="menu-item">
+          <a href="#" className={`menu-item ${activePage === 'imaging' ? 'active' : ''}`} onClick={(event) => { event.preventDefault(); setActivePage('imaging'); }}>
             <HardDrive size={19} />
             <span>İmaj Yönetimi</span>
           </a>
-          <a className="menu-item">
+          <a href="#" className={`menu-item ${activePage === 'network' ? 'active' : ''}`} onClick={(event) => { event.preventDefault(); setActivePage('network'); }}>
             <Wifi size={19} />
             <span>Ağ Durumu</span>
           </a>
-          <a className="menu-item">
+          <a href="#" className={`menu-item ${activePage === 'security' ? 'active' : ''}`} onClick={(event) => { event.preventDefault(); setActivePage('security'); }}>
             <ShieldCheck size={19} />
             <span>Güvenlik</span>
           </a>
         </nav>
 
         <div className="sidebar-bottom">
-          <a className="menu-item">
+          <a href="#" className={`menu-item ${activePage === 'settings' ? 'active' : ''}`} onClick={(event) => { event.preventDefault(); setActivePage('settings'); }}>
             <Settings size={19} />
             <span>Ayarlar</span>
           </a>
           <div className="version">Sürüm 1.0.0</div>
         </div>
+
       </aside>
 
       <main className="main-content">
