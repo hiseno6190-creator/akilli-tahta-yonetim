@@ -193,7 +193,7 @@ function App() {
     }
   }
 
- async function connectAdmin(event: React.FormEvent<HTMLFormElement>) {
+  async function connectAdmin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const token = adminTokenInput.trim();
