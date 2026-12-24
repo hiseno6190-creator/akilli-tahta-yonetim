@@ -112,23 +112,8 @@ function App() {
   const [selectedBoardIds, setSelectedBoardIds] = useState<number[]>([]);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
 
-  const allVisibleBoardsSelected =
-  filteredBoards.length > 0 &&
-  filteredBoards.every((board) =>
-    selectedBoardIds.includes(board.id)
-  );
+  
 
-  const someVisibleBoardsSelected =
-  filteredBoards.some((board) =>
-    selectedBoardIds.includes(board.id)
-  ) && !allVisibleBoardsSelected;
-
-useEffect(() => {
-  if (selectAllCheckboxRef.current) {
-    selectAllCheckboxRef.current.indeterminate =
-      someVisibleBoardsSelected;
-  }
-}, [someVisibleBoardsSelected]);
 function toggleBoardSelection(boardId: number) {
   setSelectedBoardIds((current) =>
     current.includes(boardId)
@@ -297,7 +282,23 @@ setSelectedBoardIds((current) =>
         .includes(query)
     );
   }, [boards, search]);
+ const allVisibleBoardsSelected =
+  filteredBoards.length > 0 &&
+  filteredBoards.every((board) =>
+    selectedBoardIds.includes(board.id)
+  );
 
+  const someVisibleBoardsSelected =
+  filteredBoards.some((board) =>
+    selectedBoardIds.includes(board.id)
+  ) && !allVisibleBoardsSelected;
+
+useEffect(() => {
+  if (selectAllCheckboxRef.current) {
+    selectAllCheckboxRef.current.indeterminate =
+      someVisibleBoardsSelected;
+  }
+}, [someVisibleBoardsSelected]);
   function openNewForm(device?: ScannedDevice) {
   setEditingBoard(null);
   setForm({
