@@ -119,3 +119,6 @@ class AgentHeartbeat(BaseModel):
             raise ValueError("Geçersiz MAC adresi.")
 
         return value
+
+class NetworkScanRequest(BaseModel):
+    network: str = Field(min_length=1, max_length=43)
