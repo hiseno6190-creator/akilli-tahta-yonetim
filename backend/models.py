@@ -13,7 +13,10 @@ class Device(Base):
 
     # Cihazın değişmeyen kimliği
     mac_address = Column(String(17), unique=True, nullable=False, index=True)
-
+    
+    # Tahtanın benzersiz UUID kimliği
+    device_id = Column(String(36), unique=True, nullable=True, index=True)
+    
     # Yönetim panelinde görünecek tahta adı
     board_name = Column(String(100), nullable=False)
 
