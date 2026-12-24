@@ -15,6 +15,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import models
+from network_scanner import get_local_networks, scan_local_network
 from databases import Base, engine, get_db
 from models import Device
 from schemas import (
