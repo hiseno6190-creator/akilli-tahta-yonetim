@@ -643,7 +643,20 @@ function App() {
                               <td>{device.ip_address}</td>
                               <td>{device.mac_address || 'Bulunamadı'}</td>
                               <td>{device.responds_to_ping ? 'Yanıt veriyor' : 'Yanıt yok'}</td>
-                              <td>{registered ? 'Kayıtlı tahta' : 'Yeni cihaz'}</td>
+                              <td>
+  {registered ? (
+    'Kayıtlı tahta'
+  ) : device.mac_address ? (
+    <button
+      className="secondary-button"
+      onClick={() => openNewForm(device)}
+    >
+      Tahtaya Kaydet
+    </button>
+  ) : (
+    'MAC bulunamadı'
+  )}
+</td>
                             </tr>
                           );
                         })}
