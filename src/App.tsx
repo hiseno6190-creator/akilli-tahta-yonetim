@@ -442,8 +442,22 @@ function App() {
       <main className="main-content">
         <header className="topbar">
           <div>
-            <h1>Genel Bakış</h1>
-            <p>Akıllı tahta yönetim merkezine hoş geldiniz.</p>
+            
+            <h1>
+              {activePage === 'overview' ? 'Genel Bakış' :
+               activePage === 'boards' ? 'Akıllı Tahtalar' :
+               activePage === 'imaging' ? 'İmaj Yönetimi' :
+               activePage === 'network' ? 'Ağ Durumu' :
+               activePage === 'security' ? 'Güvenlik' : 'Ayarlar'}
+            </h1>
+            <p>
+              {activePage === 'overview' ? 'Akıllı tahta yönetim merkezine hoş geldiniz.' :
+               activePage === 'boards' ? 'Kayıtlı akıllı tahtalarınızı yönetin.' :
+               activePage === 'imaging' ? 'Tahta imajlarını yönetin.' :
+               activePage === 'network' ? 'Yerel ağınızı tarayın ve bağlı cihazları görüntüleyin.' :
+               activePage === 'security' ? 'Sistem güvenlik ayarlarını yönetin.' : 'Uygulama ayarlarını düzenleyin.'}
+            </p>
+
           </div>
 
           <div className="topbar-actions">
