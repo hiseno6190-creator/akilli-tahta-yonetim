@@ -271,12 +271,18 @@ def test_agent_token_and_heartbeat(client):
 
 
 def test_heartbeat_rejects_invalid_token(client):
-    client.post(
+    created = client.post(
         "/devices",
         json={
             "mac_address": "AA:BB:CC:DD:EE:11",
             "board_name": "Güvenlik Test Tahtası",
         },
+    )
+
+    device_id = created.json()["id"]
+
+    client.post(
+        f"/devices/{device_id}/agent-token"
     )
 
     response = client.post(
