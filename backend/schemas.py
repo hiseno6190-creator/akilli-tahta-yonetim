@@ -122,3 +122,4 @@ class AgentHeartbeat(BaseModel):
 
 class NetworkScanRequest(BaseModel):
     network: str = Field(min_length=1, max_length=43)
+
