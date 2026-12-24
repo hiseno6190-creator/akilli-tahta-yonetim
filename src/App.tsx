@@ -90,6 +90,7 @@ function App() {
   const [editingBoard, setEditingBoard] = useState<Board | null>(null);
   const [form, setForm] = useState<BoardForm>(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [activePage, setActivePage] = useState('overview');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function loadBoards() {
