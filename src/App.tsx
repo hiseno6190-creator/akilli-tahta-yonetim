@@ -756,7 +756,7 @@ function App() {
               <span>Kayıtlı cihazların yönetimi</span>
             </div>
 
-            <button className="primary-button" onClick={openNewForm}>
+            <button className="primary-button" onClick={() => openNewForm()}>
               <Plus size={18} />
               Tahta Ekle
             </button>
