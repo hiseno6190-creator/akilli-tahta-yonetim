@@ -109,6 +109,28 @@ function App() {
   const [selectedNetwork, setSelectedNetwork] = useState('');
   const [scanResults, setScanResults] = useState<ScannedDevice[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [selectedBoardIds, setSelectedBoardIds] = useState<number[]>([]);
+
+function toggleBoardSelection(boardId: number) {
+  setSelectedBoardIds((current) =>
+    current.includes(boardId)
+      ? current.filter((id) => id !== boardId)
+      : [...current, boardId]
+  );
+}
+
+function toggleAllBoards() {
+  const visibleIds = filteredBoards.map((board) => board.id);
+  const allSelected = visibleIds.every((id) =>
+    selectedBoardIds.includes(id)
+  );
+
+  setSelectedBoardIds((current) =>
+    allSelected
+      ? current.filter((id) => !visibleIds.includes(id))
+      : [...new Set([...current, ...visibleIds])]
+  );
+}
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
