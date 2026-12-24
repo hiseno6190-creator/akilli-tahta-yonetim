@@ -66,7 +66,7 @@ def test_devices_requires_admin_token(client):
         headers={"Authorization": ""},
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def test_devices_rejects_invalid_admin_token(client):
