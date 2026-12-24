@@ -10,6 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
 import sys
+import logging
+import os
 from pathlib import Path
 
 from fastapi.responses import FileResponse
