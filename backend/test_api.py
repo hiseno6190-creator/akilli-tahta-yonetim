@@ -245,14 +245,13 @@ def test_agent_token_and_heartbeat(client):
     )
 
     assert token_response.status_code == 200
-
     agent_token = token_response.json()["agent_token"]
-    assert agent_token
 
     heartbeat_response = client.post(
         "/agent/heartbeat",
         headers={"X-Agent-Token": agent_token},
         json={
+            "device_id": "11111111-1111-4111-8111-111111111111",
             "mac_address": "AA:BB:CC:DD:EE:10",
             "ip_address": "192.168.1.10",
             "operating_system": "Pardus",
@@ -262,6 +261,7 @@ def test_agent_token_and_heartbeat(client):
 
     assert heartbeat_response.status_code == 200
     assert heartbeat_response.json()["durum"] == "connected"
+    assert heartbeat_response.json()["device_id"] == "11111111-1111-4111-8111-111111111111"
 
     devices_response = client.get("/devices")
     device = devices_response.json()[0]
@@ -271,7 +271,7 @@ def test_agent_token_and_heartbeat(client):
 
 
 def test_heartbeat_rejects_invalid_token(client):
-    created = client.post(
+    client.post(
         "/devices",
         json={
             "mac_address": "AA:BB:CC:DD:EE:11",
@@ -279,16 +279,11 @@ def test_heartbeat_rejects_invalid_token(client):
         },
     )
 
-    device_id = created.json()["id"]
-
-    client.post(
-        f"/devices/{device_id}/agent-token"
-    )
-
     response = client.post(
         "/agent/heartbeat",
         headers={"X-Agent-Token": "wrong-token"},
         json={
+            "device_id": "22222222-2222-4222-8222-222222222222",
             "mac_address": "AA:BB:CC:DD:EE:11",
             "agent_version": "1.0.0",
         },
@@ -302,9 +297,102 @@ def test_heartbeat_rejects_unknown_board(client):
         "/agent/heartbeat",
         headers={"X-Agent-Token": "unknown-token"},
         json={
+            "device_id": "33333333-3333-4333-8333-333333333333",
             "mac_address": "AA:BB:CC:DD:EE:99",
             "agent_version": "1.0.0",
         },
     )
 
     assert response.status_code == 404
+
+
+def test_heartbeat_rejects_device_uuid_mismatch(client):
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:12",
+            "board_name": "UUID Eşleşme Tahtası",
+        },
+    )
+
+    device_id = created.json()["id"]
+    token_response = client.post(
+        f"/devices/{device_id}/agent-token"
+    )
+    agent_token = token_response.json()["agent_token"]
+
+    first_response = client.post(
+        "/agent/heartbeat",
+        headers={"X-Agent-Token": agent_token},
+        json={
+            "device_id": "44444444-4444-4444-8444-444444444444",
+            "mac_address": "AA:BB:CC:DD:EE:12",
+            "agent_version": "1.0.0",
+        },
+    )
+
+    assert first_response.status_code == 200
+
+    second_response = client.post(
+        "/agent/heartbeat",
+        headers={"X-Agent-Token": agent_token},
+        json={
+            "device_id": "55555555-5555-4555-8555-555555555555",
+            "mac_address": "AA:BB:CC:DD:EE:12",
+            "agent_version": "1.0.0",
+        },
+    )
+
+    assert second_response.status_code == 409
+
+
+def test_heartbeat_rejects_uuid_used_by_another_device(client):
+    first = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:13",
+            "board_name": "Birinci Tahta",
+        },
+    )
+
+    second = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:14",
+            "board_name": "İkinci Tahta",
+        },
+    )
+
+    first_token = client.post(
+        f"/devices/{first.json()['id']}/agent-token"
+    ).json()["agent_token"]
+
+    second_token = client.post(
+        f"/devices/{second.json()['id']}/agent-token"
+    ).json()["agent_token"]
+
+    shared_uuid = "66666666-6666-4666-8666-666666666666"
+
+    first_response = client.post(
+        "/agent/heartbeat",
+        headers={"X-Agent-Token": first_token},
+        json={
+            "device_id": shared_uuid,
+            "mac_address": "AA:BB:CC:DD:EE:13",
+            "agent_version": "1.0.0",
+        },
+    )
+
+    assert first_response.status_code == 200
+
+    second_response = client.post(
+        "/agent/heartbeat",
+        headers={"X-Agent-Token": second_token},
+        json={
+            "device_id": shared_uuid,
+            "mac_address": "AA:BB:CC:DD:EE:14",
+            "agent_version": "1.0.0",
+        },
+    )
+
+    assert second_response.status_code == 409
