@@ -4,7 +4,11 @@ import unittest
 import uuid
 from pathlib import Path
 
-from agent.identity import get_or_create_device_id
+from agent.identity import (
+    get_device_identity,
+    get_or_create_device_id,
+    get_physical_mac_address,
+)
 
 
 class IdentityTests(unittest.TestCase):
@@ -12,7 +16,6 @@ class IdentityTests(unittest.TestCase):
     def test_first_run_creates_identity(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "identity.json"
-
             device_id = get_or_create_device_id(path)
 
             self.assertTrue(path.exists())
@@ -36,6 +39,80 @@ class IdentityTests(unittest.TestCase):
             second_id = get_or_create_device_id(board_b)
 
             self.assertNotEqual(first_id, second_id)
+
+    def create_interface(self, root, name, mac, state, physical=True):
+        interface = root / name
+        interface.mkdir(parents=True)
+
+        if physical:
+            (interface / "device").mkdir()
+
+        (interface / "address").write_text(mac, encoding="utf-8")
+        (interface / "operstate").write_text(state, encoding="utf-8")
+
+    def test_detects_single_active_physical_mac(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.create_interface(
+                root, "enp1s0", "AA:BB:CC:DD:EE:01", "up"
+            )
+            self.create_interface(
+                root, "lo", "00:00:00:00:00:00", "unknown",
+                physical=False,
+            )
+
+            self.assertEqual(
+                get_physical_mac_address(root),
+                "AA:BB:CC:DD:EE:01",
+            )
+
+    def test_ignores_virtual_interfaces(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.create_interface(
+                root, "enp1s0", "AA:BB:CC:DD:EE:01", "up"
+            )
+            self.create_interface(
+                root, "docker0", "02:42:AC:11:00:02", "up",
+                physical=False,
+            )
+
+            self.assertEqual(
+                get_physical_mac_address(root),
+                "AA:BB:CC:DD:EE:01",
+            )
+
+    def test_rejects_multiple_active_physical_interfaces(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.create_interface(
+                root, "enp1s0", "AA:BB:CC:DD:EE:01", "up"
+            )
+            self.create_interface(
+                root, "enp2s0", "AA:BB:CC:DD:EE:02", "up"
+            )
+
+            with self.assertRaises(RuntimeError):
+                get_physical_mac_address(root)
+
+    def test_combined_identity_contains_uuid_and_mac(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "net"
+            root.mkdir()
+            self.create_interface(
+                root, "enp1s0", "AA:BB:CC:DD:EE:01", "up"
+            )
+            identity_path = Path(temp_dir) / "identity.json"
+
+            identity = get_device_identity(identity_path, root)
+
+            self.assertEqual(
+                identity["mac_address"], "AA:BB:CC:DD:EE:01"
+            )
+            self.assertEqual(
+                str(uuid.UUID(identity["device_id"])),
+                identity["device_id"],
+            )
 
 
 if __name__ == "__main__":
