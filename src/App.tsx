@@ -838,8 +838,21 @@ function toggleAllBoards() {
             <div className="table-scroll">
               <table>
                 <thead>
-                  <tr>
-                    <th>TAHTA ADI</th>
+  <tr>
+    <th>
+      <input
+        type="checkbox"
+        aria-label="Görüntülenen tüm tahtaları seç"
+        checked={
+          filteredBoards.length > 0 &&
+          filteredBoards.every((board) =>
+            selectedBoardIds.includes(board.id)
+          )
+        }
+        onChange={toggleAllBoards}
+      />
+    </th>
+    <th>TAHTA ADI</th>
                     <th>MAC ADRESİ</th>
                     <th>IP ADRESİ</th>
                     <th>İŞLETİM SİSTEMİ</th>
@@ -857,7 +870,7 @@ function toggleAllBoards() {
                     </tr>
                   ) : filteredBoards.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="empty-state">
+                      <td colSpan={7} className="empty-state">
                         {search
                           ? 'Aramanızla eşleşen tahta bulunamadı.'
                           : 'Henüz kayıtlı tahta yok. Tahta Ekle ile başlayabilirsiniz.'}
@@ -865,8 +878,16 @@ function toggleAllBoards() {
                     </tr>
                   ) : (
                     filteredBoards.map((board) => (
-                      <tr key={board.id}>
-                        <td><strong>{board.board_name}</strong></td>
+  <tr key={board.id}>
+    <td>
+      <input
+        type="checkbox"
+        aria-label={`${board.board_name} adlı tahtayı seç`}
+        checked={selectedBoardIds.includes(board.id)}
+        onChange={() => toggleBoardSelection(board.id)}
+      />
+    </td>
+    <td><strong>{board.board_name}</strong></td>
                         <td>{board.mac_address}</td>
                         <td>{board.ip_address || '—'}</td>
                         <td>{board.operating_system || 'Belirtilmedi'}</td>
