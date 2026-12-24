@@ -907,6 +907,7 @@ useEffect(() => {
     <th>
       <input
         type="checkbox"
+        ref={selectAllCheckboxRef}
         aria-label="Görüntülenen tüm tahtaları seç"
         checked={
           filteredBoards.length > 0 &&
