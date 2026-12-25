@@ -2,6 +2,7 @@
 import ipaddress
 import platform
 import re
+import socket
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
@@ -20,7 +21,7 @@ def get_local_networks():
             continue
 
         for address in addresses:
-            if address.family != psutil.AF_INET:
+            if address.family != socket.AF_INET:
                 continue
             if not address.address or not address.netmask:
                 continue
