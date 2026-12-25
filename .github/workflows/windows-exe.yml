@@ -44,11 +44,11 @@ jobs:
       - name: EXE oluştur
         working-directory: backend
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name AkilliTahtaYonetim --add-data "../dist;dist" --collect-all fastapi --collect-all starlette --collect-all uvicorn --collect-all sqlalchemy --collect-all pydantic --collect-all dotenv dekstop_app.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name Akilli_Tahta_Yonetim_v0.5.0 --add-data "../dist;dist" --collect-all fastapi --collect-all starlette --collect-all uvicorn --collect-all sqlalchemy --collect-all pydantic --collect-all dotenv dekstop_app.py
 
       - name: EXE dosyasını yükle
         uses: actions/upload-artifact@v4
         with:
           name: Akilli-Tahta-Yonetim-Windows
-          path: backend/dist/AkilliTahtaYonetim.exe
+          path: backend/dist/Akilli_Tahta_Yonetim_v0.5.0.exe
           if-no-files-found: error
