@@ -18,10 +18,13 @@ import {
   Server,
 } from 'lucide-react';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : window.location.origin);
 let activeAdminToken = '';
 
 type Board = {
+  telemetry?: {cpu_percent: number; ram_percent: number; disk_percent: number; ram_gib: number; disk_gib: number; os_release: string; ahenk?: string} | null;
+  floor?: string | null;
+  classroom?: string | null;
   id: number;
   mac_address: string;
   board_name: string;
@@ -34,6 +37,8 @@ type Board = {
 };
 
 type BoardForm = {
+  floor: string;
+  classroom: string;
   mac_address: string;
   board_name: string;
   ip_address: string;
@@ -55,6 +60,7 @@ type ScannedDevice = {
 };
 
 const emptyForm: BoardForm = {
+  floor: "", classroom: "",
   mac_address: '',
   board_name: '',
   ip_address: '',
@@ -91,6 +97,10 @@ async function apiRequest(path: string, options: RequestInit = {}) {
 }
 
 function App() {
+  const [theme, setTheme] = useState(() => localStorage.getItem('board-theme') || 'light');
+  const [floorFilter, setFloorFilter] = useState('');
+  const [classFilter, setClassFilter] = useState('');
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('board-theme', theme); }, [theme]);
   const [boards, setBoards] = useState<Board[]>([]);
   const [loading, setLoading] = useState(false);
   const [adminTokenInput, setAdminTokenInput] = useState('');
@@ -136,6 +146,19 @@ function toggleAllBoards() {
   );
 }
   
+  const [operationHistory, setOperationHistory] = useState('');
+  async function powerAction(action: string) {
+    if (!selectedBoardIds.length) { setError('Önce tahta seçin.'); return; }
+    if (!window.confirm(`${selectedBoardIds.length} tahta için ${action} işlemi onaylansın mı?`)) return;
+    try {
+      await apiRequest('/operations', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({devices:selectedBoardIds,action})});
+      setSuccess('İşlem kaydedildi. Tamamlandığı anlamına gelmez.');
+    } catch(e) { setError(String(e)); }
+  }
+  async function loadOperations() {
+    try { setOperationHistory(JSON.stringify(await apiRequest('/operations'), null, 2)); }
+    catch(e) { setError(String(e)); }
+  }
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function loadBoards() {
@@ -266,14 +289,33 @@ setSelectedBoardIds((current) =>
     }
     }
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let stopped = false;
+    let busy = false;
+    const refresh = async () => {
+      if (busy || stopped) return;
+      busy = true;
+      try {
+        const data = await apiRequest('/devices');
+        if (!stopped) { setBoards(data); setApiOnline(true); }
+      } catch {
+        if (!stopped) setApiOnline(false);
+      } finally { busy = false; }
+    };
+    const timer = window.setInterval(refresh, 15000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [isAuthenticated]);
+
   const filteredBoards = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('tr-TR');
 
-    if (!query) return boards;
+    const grouped = boards.filter(b => (!floorFilter || b.floor === floorFilter) && (!classFilter || b.classroom === classFilter));
+    if (!query) return grouped;
 
-    return boards.filter((board) =>
+    return grouped.filter((board) =>
       [
-        board.board_name,
+        board.board_name, board.floor || "", board.classroom || "",
         board.mac_address,
         board.ip_address || '',
         board.operating_system || '',
@@ -282,7 +324,7 @@ setSelectedBoardIds((current) =>
         .toLocaleLowerCase('tr-TR')
         .includes(query)
     );
-  }, [boards, search]);
+  }, [boards, search, floorFilter, classFilter]);
  const allVisibleBoardsSelected =
   filteredBoards.length > 0 &&
   filteredBoards.every((board) =>
@@ -315,6 +357,7 @@ useEffect(() => {
   function openEditForm(board: Board) {
     setEditingBoard(board);
     setForm({
+      floor: board.floor || "", classroom: board.classroom || "",
       mac_address: board.mac_address,
       board_name: board.board_name,
       ip_address: board.ip_address || '',
@@ -339,6 +382,7 @@ useEffect(() => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             board_name: form.board_name,
+            floor: form.floor || null, classroom: form.classroom || null,
             ip_address: form.ip_address || null,
             operating_system: form.operating_system || null,
             agent_version: form.agent_version || null,
@@ -353,6 +397,7 @@ useEffect(() => {
           body: JSON.stringify({
             mac_address: form.mac_address,
             board_name: form.board_name,
+            floor: form.floor || null, classroom: form.classroom || null,
             ip_address: form.ip_address || null,
             operating_system: form.operating_system || null,
             agent_version: form.agent_version || null,
@@ -570,12 +615,20 @@ useEffect(() => {
             <Settings size={19} />
             <span>Ayarlar</span>
           </a>
-          <div className="version">Sürüm 1.0.0</div>
+          <div className="version">Sürüm 0.5.0</div>
         </div>
 
       </aside>
 
       <main className="main-content">
+        <section className="topbar-actions" style={{flexWrap:'wrap'}}>
+          <button className="secondary-button" onClick={()=>powerAction('wake')}>Aç</button>
+          <button className="secondary-button" onClick={()=>powerAction('shutdown')}>Kapat</button>
+          <button className="secondary-button" onClick={()=>powerAction('restart')}>Yeniden başlat</button>
+          <button className="secondary-button" onClick={loadOperations}>İşlem kayıtları</button>
+        </section>
+        {operationHistory && <section><button onClick={()=>setOperationHistory('')}>Kapat</button><pre style={{whiteSpace:'pre-wrap'}}>{operationHistory}</pre></section>}
+
         <header className="topbar">
           <div>
             
@@ -597,6 +650,7 @@ useEffect(() => {
           </div>
 
           <div className="topbar-actions">
+            <button className="secondary-button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "☀ Açık tema" : "☾ Koyu tema"}</button>
             <div className={`api-indicator ${apiOnline ? 'connected' : 'disconnected'}`}>
               <Server size={16} />
               {apiOnline ? 'API bağlı' : 'API bağlantısı yok'}
@@ -816,7 +870,10 @@ useEffect(() => {
           </div>
 
           <div className="table-card">
-            <div className="table-toolbar">
+            <div className="group-filters">
+              <label>Kat <select value={floorFilter} onChange={e => {setFloorFilter(e.target.value); setSelectedBoardIds([]);}}><option value="">Tümü</option>{Array.from(new Set(boards.map(b => b.floor).filter((v): v is string => !!v))).sort().map(v => <option key={v}>{v}</option>)}</select></label>
+              <label>Sınıf <select value={classFilter} onChange={e => {setClassFilter(e.target.value); setSelectedBoardIds([]);}}><option value="">Tümü</option>{Array.from(new Set(boards.map(b => b.classroom).filter((v): v is string => !!v))).sort().map(v => <option key={v}>{v}</option>)}</select></label>
+            </div><div className="table-toolbar">
               <div className="search-box">
                 <Search size={18} />
                 <input
@@ -951,7 +1008,7 @@ useEffect(() => {
     <td><strong>{board.board_name}</strong></td>
                         <td>{board.mac_address}</td>
                         <td>{board.ip_address || '—'}</td>
-                        <td>{board.operating_system || 'Belirtilmedi'}</td>
+                        <td>{board.telemetry?.os_release || board.operating_system || 'Belirtilmedi'}{board.telemetry && <small style={{display: 'block'}}>CPU %{board.telemetry.cpu_percent} · RAM %{board.telemetry.ram_percent} ({board.telemetry.ram_gib} GB) · Disk %{board.telemetry.disk_percent} ({board.telemetry.disk_gib} GB) · Ahenk: {board.telemetry.ahenk || '—'}</small>}</td>
                         <td>
                           <span
                             className={`status ${
@@ -1074,6 +1131,8 @@ useEffect(() => {
                     />
                   </label>
 
+                  <label>Kat<input maxLength={50} value={form.floor} onChange={e => setForm({...form, floor: e.target.value})} /></label>
+                  <label>Sınıf<input maxLength={80} value={form.classroom} onChange={e => setForm({...form, classroom: e.target.value})} /></label>
                   <label>
                     IP adresi
                     <input
