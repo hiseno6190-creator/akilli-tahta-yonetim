@@ -59,8 +59,8 @@ def create_config(directory, server_url, token, interval=60):
     if not token or not token.strip():
         raise ValueError("Ajan anahtarı boş olamaz.")
 
-    if isinstance(interval, bool) or not isinstance(interval, int) or interval < 30:
-        raise ValueError("Bağlantı aralığı en az 30 saniye olmalıdır.")
+    if isinstance(interval, bool) or not isinstance(interval, int) or not 30 <= interval <= 120:
+        raise ValueError("Bağlantı aralığı 30–120 saniye olmalıdır.")
 
     with config_path.open("x", encoding="utf-8") as file:
         json.dump(config, file, indent=2)
