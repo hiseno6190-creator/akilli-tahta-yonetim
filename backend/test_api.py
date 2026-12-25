@@ -473,3 +473,12 @@ def test_network_scan_rejects_invalid_network(client, monkeypatch):
     )
 
     assert response.status_code == 400
+
+
+def test_stale_heartbeat_is_offline(client):
+    from datetime import datetime, timedelta, timezone
+    from models import Device
+    with TestingSessionLocal() as db:
+        db.add(Device(mac_address='AA:BB:CC:DD:EE:FF', board_name='Test', status='online', last_seen=datetime.now(timezone.utc)-timedelta(minutes=5)))
+        db.commit()
+    assert client.get('/devices').json()[0]['status'] == 'offline'

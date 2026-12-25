@@ -12,6 +12,8 @@ from pydantic import (
 
 
 class DeviceCreate(BaseModel):
+    floor: str | None = Field(default=None, max_length=50)
+    classroom: str | None = Field(default=None, max_length=80)
     mac_address: str
     board_name: str = Field(min_length=1, max_length=100)
     ip_address: str | None = None
@@ -31,6 +33,8 @@ class DeviceCreate(BaseModel):
 
 
 class DeviceUpdate(BaseModel):
+    floor: str | None = Field(default=None, max_length=50)
+    classroom: str | None = Field(default=None, max_length=80)
     board_name: str | None = Field(
         default=None,
         min_length=1,
@@ -90,7 +94,20 @@ class DeviceRestoreResult(BaseModel):
     message: str
 
 
+class Telemetry(BaseModel):
+    cpu_percent: float = Field(ge=0, le=100)
+    ram_percent: float = Field(ge=0, le=100)
+    disk_percent: float = Field(ge=0, le=100)
+    ram_gib: float = Field(ge=0)
+    disk_gib: float = Field(ge=0)
+    os_release: str = Field(max_length=200)
+    ahenk: str | None = Field(default=None, max_length=40)
+
+
 class DeviceResponse(BaseModel):
+    telemetry: Telemetry | None = None
+    floor: str | None = Field(default=None, max_length=50)
+    classroom: str | None = Field(default=None, max_length=80)
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -103,6 +120,7 @@ class DeviceResponse(BaseModel):
     registered_at: datetime
     last_seen: datetime | None
 class AgentHeartbeat(BaseModel):
+    telemetry: Telemetry | None = None
     device_id: UUID
     mac_address: str
     ip_address: str | None = None

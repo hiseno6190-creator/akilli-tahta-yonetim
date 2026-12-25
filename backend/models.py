@@ -1,7 +1,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, Integer, String
+from sqlalchemy import Column, DateTime, Integer, String, JSON
 
 from databases import Base
 
@@ -34,3 +34,8 @@ class Device(Base):
     # Kayıt ve son bağlantı zamanları
     registered_at = Column(DateTime, default=datetime.utcnow)
     last_seen = Column(DateTime, nullable=True)
+
+    floor = Column(String(50), nullable=True)
+    classroom = Column(String(80), nullable=True)
+
+    telemetry = Column(JSON, nullable=True)

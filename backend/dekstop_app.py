@@ -58,10 +58,16 @@ import uvicorn
 import main
 
 
+# LAN erişimi yalnızca güvenilir TLS sertifikası ile etkinleştirilir.
+cert = os.getenv("AKILLI_TAHTA_TLS_CERT")
+key = os.getenv("AKILLI_TAHTA_TLS_KEY")
+lan = bool(cert and key)
 server = uvicorn.Server(
     uvicorn.Config(
         main.app,
-        host="127.0.0.1",
+        host="0.0.0.0" if lan else "127.0.0.1",
+        ssl_certfile=cert if lan else None,
+        ssl_keyfile=key if lan else None,
         port=8000,
         log_level="warning",
         log_config=None,
@@ -76,12 +82,13 @@ server_thread.start()
 
 
 # Sunucunun hazır olmasını bekle
+local_url = os.getenv("AKILLI_TAHTA_LOCAL_URL", "https://localhost:8000" if lan else "http://127.0.0.1:8000")
 server_ready = False
 
 for _ in range(60):
     try:
         urllib.request.urlopen(
-            "http://127.0.0.1:8000/health",
+            local_url + "/health",
             timeout=1,
         )
         server_ready = True
@@ -97,7 +104,7 @@ root.geometry("390x190")
 root.resizable(False, False)
 
 if server_ready:
-    webbrowser.open("http://127.0.0.1:8000")
+    webbrowser.open(local_url)
 
     tk.Label(
         root,

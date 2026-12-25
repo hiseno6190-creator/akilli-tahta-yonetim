@@ -60,6 +60,15 @@ if "agent_token_hash" not in device_columns:
             )
         )
 
+for column, length in (("floor", 50), ("classroom", 80)):
+    if column not in device_columns:
+        with engine.begin() as connection:
+            connection.execute(text(f"ALTER TABLE devices ADD COLUMN {column} VARCHAR({length})"))
+
+if "telemetry" not in device_columns:
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE devices ADD COLUMN telemetry JSON"))
+
 # Yeni cihaz kimliği alanını mevcut veritabanına ekle.
 if "device_id" not in device_columns:
     with engine.begin() as connection:
@@ -81,7 +90,7 @@ with engine.begin() as connection:
 app = FastAPI(
     title="Akıllı Tahta Yönetim Sistemi API",
     description="Okuldaki yetkili akıllı tahtaların yönetim sunucusu.",
-    version="0.1.0",
+    version="0.5.0",
 )
 # Windows hata kayıt sistemi
 LOG_DIR = Path(os.getenv("APPDATA", str(Path.home())))
@@ -134,7 +143,7 @@ def ana_sayfa():
     return {
         "uygulama": "Akıllı Tahta Yönetim Sistemi",
         "durum": "çalışıyor",
-        "surum": "0.1.0",
+        "surum": "0.2.0",
     }
 
 
@@ -176,7 +185,14 @@ def agi_tara(request: NetworkScanRequest):
     dependencies=[Depends(verify_admin_token)],
 )
 def cihazlari_listele(db: Session = Depends(get_db)):
-    return db.query(Device).order_by(Device.id).all()
+    devices = db.query(Device).order_by(Device.id).all()
+    now = datetime.now(timezone.utc)
+    for device in devices:
+        seen = device.last_seen
+        if seen is not None and seen.tzinfo is None:
+            seen = seen.replace(tzinfo=timezone.utc)
+        device.status = "online" if seen and (now - seen).total_seconds() <= 180 else "offline"
+    return devices
 
 
 # Yeni tahta kaydet
@@ -205,6 +221,8 @@ def cihaz_kaydet(
     yeni_cihaz = Device(
         mac_address=device.mac_address,
         board_name=device.board_name,
+        floor=device.floor,
+        classroom=device.classroom,
         ip_address=device.ip_address,
         operating_system=device.operating_system,
         agent_version=device.agent_version,
@@ -366,6 +384,8 @@ def ajan_baglanti_bildirimi(
     cihaz.ip_address = heartbeat.ip_address
     cihaz.operating_system = heartbeat.operating_system
     cihaz.agent_version = heartbeat.agent_version
+    if heartbeat.telemetry is not None:
+        cihaz.telemetry = heartbeat.telemetry.model_dump()
     cihaz.status = "online"
     cihaz.last_seen = datetime.now(timezone.utc)
 
@@ -451,6 +471,9 @@ def cihaz_yedegini_yukle(
         not_found=bulunamayan,
         message="Yedek geri yükleme işlemi tamamlandı.",
     )
+from operations import router as operations_router
+app.include_router(operations_router)
+
 # Web panelinin statik dosyalarını sun
 if FRONTEND_DIR.exists():
     app.mount(

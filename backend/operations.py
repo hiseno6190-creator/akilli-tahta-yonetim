@@ -1,0 +1,79 @@
+"""Authenticated, persistent power-operation queue. No arbitrary shell commands."""
+from datetime import datetime, timezone
+import socket
+from fastapi import APIRouter, Depends, HTTPException, Header
+from pydantic import BaseModel, Field
+from sqlalchemy import Column, Integer, String, DateTime
+from sqlalchemy.orm import Session
+from databases import Base, engine, get_db
+from models import Device
+from security import verify_admin_token, verify_agent_token
+from typing import Literal
+
+router = APIRouter()
+class Operation(Base):
+    __tablename__ = 'operations'
+    id = Column(Integer, primary_key=True)
+    device = Column(Integer, nullable=False)
+    action = Column(String(20), nullable=False)
+    state = Column(String(20), default='pending')
+    due = Column(DateTime, nullable=False)
+
+Base.metadata.create_all(bind=engine)
+class Order(BaseModel):
+    devices: list[int] = Field(min_length=1, max_length=200)
+    action: Literal['wake','shutdown','restart']
+    due: datetime | None = None
+
+@router.post('/operations', dependencies=[Depends(verify_admin_token)])
+def enqueue(order: Order, db: Session = Depends(get_db)):
+    devices = db.query(Device).filter(Device.id.in_(set(order.devices))).all()
+    if len(devices) != len(set(order.devices)):
+        raise HTTPException(404, 'Tahta bulunamadı')
+    if order.action == 'wake' and order.due is not None:
+        raise HTTPException(400, 'Zamanlanmış açma henüz desteklenmiyor')
+    due = order.due or datetime.now(timezone.utc)
+    if due.tzinfo is None:
+        raise HTTPException(400, 'Saat dilimi gerekli')
+    for device in devices:
+        state = 'pending'
+        if order.action == 'wake':
+            try:
+                packet = b'\xff'*6 + bytes.fromhex(device.mac_address.replace(':',''))*16
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                    sock.sendto(packet, ('255.255.255.255',9))
+                state = 'sent'
+            except (OSError, ValueError):
+                state = 'failed'
+        db.add(Operation(device=device.id, action=order.action, state=state, due=due.astimezone(timezone.utc).replace(tzinfo=None)))
+    db.commit()
+    return {'message':'İşlemler kaydedildi'}
+
+@router.get('/operations', dependencies=[Depends(verify_admin_token)])
+def history(db: Session = Depends(get_db)):
+    return [{'id':o.id,'device':o.device,'action':o.action,'state':o.state,'due':o.due.isoformat()+'Z'} for o in db.query(Operation).order_by(Operation.id.desc()).limit(100)]
+
+def authenticate(device_id, token, db):
+    device = db.query(Device).filter_by(device_id=device_id).first()
+    if not device or not token or not device.agent_token_hash or not verify_agent_token(token,device.agent_token_hash):
+        raise HTTPException(401,'Geçersiz cihaz kimliği')
+    return device
+
+@router.post('/agent/operations/{device_id}/claim')
+def claim(device_id: str, x_agent_token: str | None = Header(None), db: Session = Depends(get_db)):
+    device = authenticate(device_id,x_agent_token,db)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    op = db.query(Operation).filter(Operation.device==device.id,Operation.state=='pending',Operation.due<=now).order_by(Operation.id).first()
+    if not op: return None
+    count = db.query(Operation).filter_by(id=op.id,state='pending').update({'state':'claimed'})
+    db.commit()
+    return {'id':op.id,'action':op.action} if count else None
+
+@router.post('/agent/operations/{device_id}/{operation_id}/result')
+def result(device_id: str, operation_id: int, state: Literal['accepted','failed'], x_agent_token: str | None = Header(None), db: Session = Depends(get_db)):
+    device = authenticate(device_id,x_agent_token,db)
+    count = db.query(Operation).filter_by(id=operation_id,device=device.id,state='claimed').update({'state':state})
+    db.commit()
+    if not count: raise HTTPException(404,'İşlem bulunamadı')
+    return {'ok':True}
