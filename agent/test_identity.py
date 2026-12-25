@@ -16,7 +16,9 @@ class IdentityTests(unittest.TestCase):
     def test_first_run_creates_identity(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "identity.json"
-            device_id = get_or_create_device_id(path)
+            device_id = get_or_create_device_id(
+                path, "AA:BB:CC:DD:EE:01"
+            )
 
             self.assertTrue(path.exists())
             self.assertEqual(str(uuid.UUID(device_id)), device_id)
@@ -25,8 +27,12 @@ class IdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "identity.json"
 
-            first_id = get_or_create_device_id(path)
-            second_id = get_or_create_device_id(path)
+            first_id = get_or_create_device_id(
+                path, "AA:BB:CC:DD:EE:01"
+            )
+            second_id = get_or_create_device_id(
+                path, "AA:BB:CC:DD:EE:01"
+            )
 
             self.assertEqual(first_id, second_id)
 
@@ -35,8 +41,25 @@ class IdentityTests(unittest.TestCase):
             board_a = Path(temp_dir) / "board_a.json"
             board_b = Path(temp_dir) / "board_b.json"
 
-            first_id = get_or_create_device_id(board_a)
-            second_id = get_or_create_device_id(board_b)
+            first_id = get_or_create_device_id(
+                board_a, "AA:BB:CC:DD:EE:01"
+            )
+            second_id = get_or_create_device_id(
+                board_b, "AA:BB:CC:DD:EE:02"
+            )
+
+            self.assertNotEqual(first_id, second_id)
+
+    def test_changed_mac_creates_new_identity(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "identity.json"
+
+            first_id = get_or_create_device_id(
+                path, "AA:BB:CC:DD:EE:01"
+            )
+            second_id = get_or_create_device_id(
+                path, "AA:BB:CC:DD:EE:02"
+            )
 
             self.assertNotEqual(first_id, second_id)
 
@@ -63,7 +86,7 @@ class IdentityTests(unittest.TestCase):
 
             self.assertEqual(
                 get_physical_mac_address(root),
-                "AA:BB:CC:DD:EE:01",
+                "aa:bb:cc:dd:ee:01",
             )
 
     def test_ignores_virtual_interfaces(self):
@@ -79,7 +102,7 @@ class IdentityTests(unittest.TestCase):
 
             self.assertEqual(
                 get_physical_mac_address(root),
-                "AA:BB:CC:DD:EE:01",
+                "aa:bb:cc:dd:ee:01",
             )
 
     def test_rejects_multiple_active_physical_interfaces(self):
@@ -107,7 +130,7 @@ class IdentityTests(unittest.TestCase):
             identity = get_device_identity(identity_path, root)
 
             self.assertEqual(
-                identity["mac_address"], "AA:BB:CC:DD:EE:01"
+                identity["mac_address"], "aa:bb:cc:dd:ee:01"
             )
             self.assertEqual(
                 str(uuid.UUID(identity["device_id"])),
