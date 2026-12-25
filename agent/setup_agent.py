@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
+from agent.identity import get_device_identity
+
 
 def get_config_directory():
     """İşletim sistemine göre güvenli ayar klasörünü belirle."""
@@ -26,7 +28,6 @@ def validate_server_url(server_url):
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Geçerli bir sunucu adresi girilmelidir.")
 
-    # HTTP yalnızca yerel test ortamında kabul edilir.
     if parsed.scheme == "http" and parsed.hostname not in (
         "127.0.0.1",
         "localhost",
@@ -50,17 +51,24 @@ def create_config(directory, server_url, token, interval=60):
             "Ayar dosyası zaten mevcut. Üzerine yazılmadı."
         )
 
+    if not token or not token.strip():
+        raise ValueError("Ajan anahtarı boş olamaz.")
+
+    if (
+        isinstance(interval, bool)
+        or not isinstance(interval, int)
+        or not 30 <= interval <= 120
+    ):
+        raise ValueError("Bağlantı aralığı 30–120 saniye olmalıdır.")
+
+    identity = get_device_identity()
+
     config = {
         "server_url": validate_server_url(server_url),
         "agent_token": token,
         "interval_seconds": interval,
+        "device_mac_address": identity["mac_address"],
     }
-
-    if not token or not token.strip():
-        raise ValueError("Ajan anahtarı boş olamaz.")
-
-    if isinstance(interval, bool) or not isinstance(interval, int) or not 30 <= interval <= 120:
-        raise ValueError("Bağlantı aralığı 30–120 saniye olmalıdır.")
 
     with config_path.open("x", encoding="utf-8") as file:
         json.dump(config, file, indent=2)
@@ -121,7 +129,12 @@ def main():
         if os.name == "nt":
             secure_windows_permissions(config_path.parent)
 
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        subprocess.CalledProcessError,
+    ) as error:
         print(f"Kurulum başarısız: {error}")
         sys.exit(1)
 
