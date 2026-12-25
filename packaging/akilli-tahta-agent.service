@@ -1,0 +1,14 @@
+[Unit]
+Description=Akilli Tahta Yonetim Ajanı
+After=network-online.target
+Wants=network-online.target
+[Service]
+WorkingDirectory=/opt/akilli-tahta
+ExecStart=/usr/bin/python3 -m agent.agent
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target
