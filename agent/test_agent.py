@@ -167,6 +167,46 @@ class AgentTests(unittest.TestCase):
             "192.168.1.20"
         )
 
+    def test_pardus_operating_system_detection(self):
+        from unittest.mock import patch
+        from agent.telemetry import get_operating_system_name
+
+        with patch(
+            "agent.telemetry.platform.system",
+            return_value="Linux",
+        ), patch(
+            "agent.telemetry.platform.freedesktop_os_release",
+            return_value={
+                "ID": "pardus",
+                "ID_LIKE": "debian",
+                "PRETTY_NAME": "Pardus 23",
+            },
+        ):
+            self.assertEqual(
+                get_operating_system_name(),
+                "Pardus",
+            )
+
+    def test_other_linux_distribution_detection(self):
+        from unittest.mock import patch
+        from agent.telemetry import get_operating_system_name
+
+        with patch(
+            "agent.telemetry.platform.system",
+            return_value="Linux",
+        ), patch(
+            "agent.telemetry.platform.freedesktop_os_release",
+            return_value={
+                "ID": "ubuntu",
+                "ID_LIKE": "debian",
+                "PRETTY_NAME": "Ubuntu 24.04 LTS",
+            },
+        ):
+            self.assertEqual(
+                get_operating_system_name(),
+                "Ubuntu 24.04 LTS",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
