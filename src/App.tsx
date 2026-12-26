@@ -1,5 +1,6 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import AgentEnrollmentModal from './AgentEnrollmentModal';
 import {
   LayoutDashboard,
   Monitor,
@@ -16,6 +17,7 @@ import {
   Pencil,
   X,
   Server,
+  KeyRound,
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : window.location.origin);
@@ -111,6 +113,7 @@ function App() {
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingBoard, setEditingBoard] = useState<Board | null>(null);
+  const [agentBoard, setAgentBoard] = useState<Board | null>(null);
   const [form, setForm] = useState<BoardForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [activePage, setActivePage] = useState('overview');
@@ -1019,15 +1022,24 @@ useEffect(() => {
                           </span>
                         </td>
                         <td>
-                          <button
-                            className="row-button"
-                            onClick={() => openEditForm(board)}
-                            aria-label={`${board.board_name} bilgilerini düzenle`}
-                            title="Düzenle"
-                          >
-                            <Pencil size={17} />
-                          </button>
-                        </td>
+  <button
+    className="row-button"
+    onClick={() => setAgentBoard(board)}
+    aria-label={`${board.board_name} ajan kurulumu`}
+    title="Ajan anahtarı ve kurulum"
+  >
+    <KeyRound size={17} />
+  </button>
+
+  <button
+    className="row-button"
+    onClick={() => openEditForm(board)}
+    aria-label={`${board.board_name} bilgilerini düzenle`}
+    title="Düzenle"
+  >
+    <Pencil size={17} />
+  </button>
+</td>
                       </tr>
                     ))
                   )}
@@ -1077,6 +1089,14 @@ useEffect(() => {
       </div>
     </div>
   </div>
+)}
+           {agentBoard && (
+  <AgentEnrollmentModal
+    board={agentBoard}
+    adminToken={activeAdminToken}
+    apiUrl={API_URL}
+    onClose={() => setAgentBoard(null)}
+  />
 )}
           {showForm && (
             <div className="modal-backdrop">
