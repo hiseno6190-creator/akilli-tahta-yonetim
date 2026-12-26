@@ -23,9 +23,21 @@ def get_config_directory():
 
 
 def validate_server_url(server_url):
+    """Sunucu adresini doğrula."""
+    if not isinstance(server_url, str):
+        raise ValueError("Sunucu adresi metin olmalıdır.")
+
+    server_url = server_url.strip()
     parsed = urlparse(server_url)
 
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
         raise ValueError("Geçerli bir sunucu adresi girilmelidir.")
 
     if parsed.scheme == "http" and parsed.hostname not in (
@@ -40,16 +52,14 @@ def validate_server_url(server_url):
     return server_url.rstrip("/")
 
 
-def create_config(directory, server_url, token, interval=60):
+def create_config(
+    directory,
+    server_url,
+    token,
+    interval=60,
+):
+    """Tahtaya özel ajan ayar dosyasını oluştur."""
     directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
-
-    config_path = directory / "config.json"
-
-    if config_path.exists():
-        raise FileExistsError(
-            "Ayar dosyası zaten mevcut. Üzerine yazılmadı."
-        )
 
     if not token or not token.strip():
         raise ValueError("Ajan anahtarı boş olamaz.")
@@ -59,30 +69,45 @@ def create_config(directory, server_url, token, interval=60):
         or not isinstance(interval, int)
         or not 30 <= interval <= 120
     ):
-        raise ValueError("Bağlantı aralığı 30–120 saniye olmalıdır.")
+        raise ValueError(
+            "Bağlantı aralığı 30–120 saniye olmalıdır."
+        )
 
+    server_url = validate_server_url(server_url)
     identity = get_device_identity()
 
+    directory.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    config_path = directory / "config.json"
+
     config = {
-        "server_url": validate_server_url(server_url),
-        "agent_token": token,
+        "server_url": server_url,
+        "agent_token": token.strip(),
         "interval_seconds": interval,
         "device_mac_address": identity["mac_address"],
     }
 
+    # Var olan ayar dosyasının üzerine yazma.
     with config_path.open("x", encoding="utf-8") as file:
-        json.dump(config, file, indent=2)
+        json.dump(
+            config,
+            file,
+            indent=2,
+        )
         file.write("\n")
 
     if os.name != "nt":
-        os.chmod(config_path, 0o600)
         os.chmod(directory, 0o700)
+        os.chmod(config_path, 0o600)
 
     return config_path
 
 
 def secure_windows_permissions(directory):
-    """Ayar klasörünü yalnızca SYSTEM ve yöneticilere aç."""
+    """Ayar klasörünü SYSTEM ve yöneticilerle sınırla."""
     if os.name != "nt":
         return
 
@@ -112,11 +137,16 @@ def main():
         sys.exit(1)
 
     if os.name != "nt" and os.geteuid() != 0:
-        print("Linux/Pardus kurulumu yönetici yetkisi gerektirir.")
+        print("Pardus kurulumu yönetici yetkisi gerektirir.")
         sys.exit(1)
 
-    server_url = input("Yönetim sunucusu adresi: ").strip()
-    token = getpass.getpass("Tahtaya özel ajan anahtarı: ").strip()
+    server_url = input(
+        "Yönetim sunucusu adresi: "
+    ).strip()
+
+    token = getpass.getpass(
+        "Bu tahtaya özel ajan anahtarı: "
+    ).strip()
 
     try:
         config_path = create_config(
@@ -127,7 +157,9 @@ def main():
         )
 
         if os.name == "nt":
-            secure_windows_permissions(config_path.parent)
+            secure_windows_permissions(
+                config_path.parent
+            )
 
     except (
         OSError,
@@ -138,6 +170,7 @@ def main():
         print(f"Kurulum başarısız: {error}")
         sys.exit(1)
 
+    print()
     print("Ayar dosyası başarıyla oluşturuldu.")
     print(f"Dosya konumu: {config_path}")
     print("Ajan henüz başlatılmadı.")
