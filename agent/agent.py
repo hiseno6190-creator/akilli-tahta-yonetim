@@ -46,7 +46,7 @@ def load_config(config_path):
 
     if not isinstance(config, dict):
         raise ValueError("Ayar dosyasının içeriği geçersiz.")
-            saved_mac = config.get("device_mac_address")
+    saved_mac = config.get("device_mac_address")
     current_mac = get_device_identity()["mac_address"]
 
     if (
