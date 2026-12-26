@@ -482,3 +482,81 @@ def test_stale_heartbeat_is_offline(client):
         db.add(Device(mac_address='AA:BB:CC:DD:EE:FF', board_name='Test', status='online', last_seen=datetime.now(timezone.utc)-timedelta(minutes=5)))
         db.commit()
     assert client.get('/devices').json()[0]['status'] == 'offline'
+
+def test_agent_configuration_status(client):
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:20",
+            "board_name": "Ajan Durum Test Tahtası",
+        },
+    )
+
+    assert created.status_code == 201
+    device_id = created.json()["id"]
+
+    # Anahtar üretilmeden önce ajan yapılandırılmamış olmalı.
+    before = client.get("/devices")
+    device = before.json()[0]
+
+    assert device["agent_configured"] is False
+    assert device["status"] == "offline"
+
+    # Tahtaya özel anahtar üret.
+    token_response = client.post(
+        f"/devices/{device_id}/agent-token"
+    )
+
+    assert token_response.status_code == 200
+    agent_token = token_response.json()["agent_token"]
+
+    # Anahtarın özeti API yanıtında açığa çıkmamalı.
+    after_token = client.get("/devices")
+    device = after_token.json()[0]
+
+    assert device["agent_configured"] is True
+    assert "agent_token_hash" not in device
+    assert agent_token not in str(device)
+
+    # Ajan bağlantı bildirimi gönder.
+    heartbeat = client.post(
+        "/agent/heartbeat",
+        headers={"X-Agent-Token": agent_token},
+        json={
+            "device_id": "77777777-7777-4777-8777-777777777777",
+            "mac_address": "AA:BB:CC:DD:EE:20",
+            "ip_address": "192.168.1.20",
+            "operating_system": "Pardus",
+            "agent_version": "1.4.0",
+        },
+    )
+
+    assert heartbeat.status_code == 200
+
+    connected = client.get("/devices")
+    device = connected.json()[0]
+
+    assert device["agent_configured"] is True
+    assert device["status"] == "online"
+    assert device["last_seen"] is not None
+    assert device["ip_address"] == "192.168.1.20"
+
+
+def test_agent_configuration_status_without_token(client):
+    client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:21",
+            "board_name": "Anahtarsız Tahta",
+        },
+    )
+
+    response = client.get("/devices")
+
+    assert response.status_code == 200
+
+    device = response.json()[0]
+
+    assert device["agent_configured"] is False
+    assert device["status"] == "offline"
+    assert device["last_seen"] is None
