@@ -14,7 +14,7 @@ from urllib.parse import quote, urlparse
 
 from agent.identity import get_device_identity
 from agent.setup_agent import validate_server_url
-from agent.telemetry import collect
+from agent.telemetry import collect, get_operating_system_name
 
 
 AGENT_VERSION = "1.4.0"
@@ -117,7 +117,7 @@ def send_heartbeat(server_url, token):
         "device_id": identity["device_id"],
         "mac_address": identity["mac_address"],
         "ip_address": get_local_ip(server_url),
-        "operating_system": platform.system(),
+        "operating_system": get_operating_system_name(),
         "agent_version": AGENT_VERSION,
         "telemetry": collect(),
     }
