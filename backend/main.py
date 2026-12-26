@@ -476,6 +476,8 @@ app.include_router(operations_router)
 
 # Web panelinin statik dosyalarını sun
 if FRONTEND_DIR.exists():
+from enrollment import router as enrollment_router
+app.include_router(enrollment_router)
     app.mount(
         "/",
         StaticFiles(directory=FRONTEND_DIR, html=True),
