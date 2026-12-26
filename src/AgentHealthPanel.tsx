@@ -1,4 +1,4 @@
-
+import type { CSSProperties } from "react";
 type HealthBoard = {
   id: number;
   board_name: string;
@@ -121,22 +121,22 @@ function AgentHealthPanel({ boards }: Props) {
     withTelemetry.map((board) => board.telemetry!.disk_percent)
   );
 
-  const cardStyle: React.CSSProperties = {
+  const cardStyle: CSSProperties = {
     padding: 18,
     borderRadius: 12,
     border: "1px solid #e2e8f0",
-    background: "var(--card-bg, #ffffff)",
+    background: "transparent",
     minWidth: 0,
   };
 
-  const titleStyle: React.CSSProperties = {
+  const titleStyle: CSSProperties = {
     display: "block",
     color: "#64748b",
     fontSize: 12,
     marginBottom: 8,
   };
 
-  const numberStyle: React.CSSProperties = {
+  const numberStyle: CSSProperties = {
     display: "block",
     fontSize: 25,
     fontWeight: 750,
