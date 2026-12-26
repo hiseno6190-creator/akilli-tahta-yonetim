@@ -10,19 +10,21 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from agent.identity import get_device_identity
 from agent.setup_agent import validate_server_url
-
 from agent.telemetry import collect
 
-AGENT_VERSION = "1.3.0"
+
+AGENT_VERSION = "1.4.0"
 DEFAULT_INTERVAL = 60
+REQUEST_TIMEOUT = 15
+MAX_RETRY_INTERVAL = 300
 
 
 def get_default_config_path():
-    """İşletim sistemine göre varsayılan ayar dosyasını belirle."""
+    """İşletim sistemine göre ayar dosyasının konumunu belirle."""
     if os.name == "nt":
         base_dir = Path(
             os.getenv("PROGRAMDATA", r"C:\ProgramData")
@@ -33,7 +35,7 @@ def get_default_config_path():
 
 
 def load_config(config_path):
-    """Sunucu ve geçiş aşamasındaki ajan ayarlarını oku."""
+    """Ayarları oku ve bu tahtaya ait olduğunu doğrula."""
     path = Path(config_path)
 
     if not path.is_file():
@@ -46,12 +48,14 @@ def load_config(config_path):
 
     if not isinstance(config, dict):
         raise ValueError("Ayar dosyasının içeriği geçersiz.")
+
+    identity = get_device_identity()
     saved_mac = config.get("device_mac_address")
-    current_mac = get_device_identity()["mac_address"]
 
     if (
         not isinstance(saved_mac, str)
-        or saved_mac.strip().lower() != current_mac.strip().lower()
+        or saved_mac.strip().lower()
+        != identity["mac_address"].strip().lower()
     ):
         raise ValueError(
             "Ajan ayarları bu tahtaya ait değil. MAC adresi eşleşmedi."
@@ -62,18 +66,13 @@ def load_config(config_path):
     interval = config.get("interval_seconds", DEFAULT_INTERVAL)
 
     if not isinstance(server_url, str) or not server_url.strip():
-        raise ValueError("server_url ayarı eksik veya geçersiz.")
+        raise ValueError("Sunucu adresi eksik veya geçersiz.")
 
     if not isinstance(token, str) or not token.strip():
-        raise ValueError("agent_token ayarı eksik veya geçersiz.")
-
-    parsed = urlparse(server_url)
-
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("Sunucu adresi geçersiz.")
+        raise ValueError("Ajan anahtarı eksik veya geçersiz.")
 
     if isinstance(interval, bool) or not isinstance(interval, int):
-        raise ValueError("interval_seconds tam sayı olmalıdır.")
+        raise ValueError("Bağlantı aralığı tam sayı olmalıdır.")
 
     if not 30 <= interval <= 120:
         raise ValueError("Bağlantı aralığı 30–120 saniye olmalıdır.")
@@ -86,17 +85,15 @@ def load_config(config_path):
 
 
 def get_mac_address():
-    """Yeni kimlik modülünden fiziksel MAC adresini al."""
-    identity = get_device_identity()
-    return identity["mac_address"]
+    """Tahtanın fiziksel MAC adresini getir."""
+    return get_device_identity()["mac_address"]
 
 
 def get_local_ip(server_url):
-    """Sunucuya giden ağ arayüzünün yerel IP adresini bul."""
+    """Sunucuya ulaşmak için kullanılan yerel IP adresini bul."""
     parsed = urlparse(server_url)
-    host = parsed.hostname
 
-    if not host:
+    if not parsed.hostname:
         raise ValueError("Sunucu adresi geçersiz.")
 
     port = parsed.port or (
@@ -106,14 +103,14 @@ def get_local_ip(server_url):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
     try:
-        sock.connect((host, port))
+        sock.connect((parsed.hostname, port))
         return sock.getsockname()[0]
     finally:
         sock.close()
 
 
 def send_heartbeat(server_url, token):
-    """Tahtanın kimliğini ve bağlantı bilgilerini sunucuya gönder."""
+    """Tahtanın kimliğini ve sistem bilgilerini sunucuya gönder."""
     identity = get_device_identity()
 
     data = {
@@ -137,60 +134,172 @@ def send_heartbeat(server_url, token):
         method="POST",
     )
 
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with urllib.request.urlopen(
+        request,
+        timeout=REQUEST_TIMEOUT,
+    ) as response:
         result = json.loads(
             response.read().decode("utf-8")
         )
 
     logging.info(
-        "Bağlantı başarılı: %s",
-        result.get("tahta", "Tahta")
+        "Sunucu bağlantısı başarılı. Tahta: %s",
+        result.get("tahta", "Bilinmeyen tahta"),
     )
 
     return result
 
 
 def poll_operations(server_url, token, device_id):
+    """Sunucudan bu tahtaya gönderilen izinli komutları kontrol et."""
     if os.getenv("AKILLI_TAHTA_POWER_ENABLED") != "1":
         return
 
-    base = server_url + "/agent/operations/" + device_id
+    safe_device_id = quote(str(device_id), safe="")
+    base = (
+        server_url
+        + "/agent/operations/"
+        + safe_device_id
+    )
 
     def post(url):
-        req = urllib.request.Request(
+        request = urllib.request.Request(
             url,
             data=b"",
             headers={"X-Agent-Token": token},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=15) as response:
-            return json.load(response)
+
+        with urllib.request.urlopen(
+            request,
+            timeout=REQUEST_TIMEOUT,
+        ) as response:
+            return json.loads(
+                response.read().decode("utf-8")
+            )
 
     order = post(base + "/claim")
 
     if not order:
         return
 
-    commands = (
-        {
-            "shutdown": ["systemctl", "poweroff"],
-            "restart": ["systemctl", "reboot"],
-        }
-        if os.name != "nt"
-        else {
-            "shutdown": ["shutdown.exe", "/s", "/t", "10"],
-            "restart": ["shutdown.exe", "/r", "/t", "10"],
-        }
-    )
-
-    command = commands.get(order["action"])
-
-    if not command:
-        post(base + f"/{order['id']}/result?state=failed")
+    if not isinstance(order, dict):
+        logging.warning("Geçersiz komut yanıtı alındı.")
         return
 
-    post(base + f"/{order['id']}/result?state=accepted")
-    subprocess.run(command, check=True, timeout=20)
+    operation_id = order.get("id")
+    action = order.get("action")
+
+    if not isinstance(operation_id, int):
+        logging.warning("Komut kimliği geçersiz.")
+        return
+
+    commands = {
+        "shutdown": (
+            ["systemctl", "poweroff"]
+            if os.name != "nt"
+            else ["shutdown.exe", "/s", "/t", "10"]
+        ),
+        "restart": (
+            ["systemctl", "reboot"]
+            if os.name != "nt"
+            else ["shutdown.exe", "/r", "/t", "10"]
+        ),
+    }
+
+    command = commands.get(action)
+    result_url = (
+        base + f"/{operation_id}/result?state="
+    )
+
+    if command is None:
+        post(result_url + "failed")
+        logging.warning("Desteklenmeyen komut reddedildi.")
+        return
+
+    # Komut yalnızca açıkça etkinleştirildiğinde çalışır.
+    try:
+        post(result_url + "accepted")
+
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=(os.name != "nt"),
+        )
+
+        logging.warning(
+            "Uzaktan komut başlatıldı: %s",
+            action,
+        )
+
+    except (OSError, subprocess.SubprocessError):
+        logging.exception("Uzaktan komut çalıştırılamadı.")
+
+
+def run_agent(config):
+    """Ajanı çalıştır; bağlantı kesilirse yeniden dene."""
+    server_url = config["server_url"]
+    token = config["agent_token"]
+    interval = config["interval_seconds"]
+
+    retry_interval = interval
+
+    logging.info("Akıllı Tahta Ajanı başlatıldı.")
+    logging.info("Ajan sürümü: %s", AGENT_VERSION)
+
+    while True:
+        try:
+            result = send_heartbeat(server_url, token)
+
+            device_id = result.get("device_id")
+
+            if device_id:
+                poll_operations(
+                    server_url,
+                    token,
+                    device_id,
+                )
+
+            retry_interval = interval
+
+        except urllib.error.HTTPError as error:
+            logging.error(
+                "Sunucu HTTP hatası: %s",
+                error.code,
+            )
+            retry_interval = min(
+                max(retry_interval * 2, interval),
+                MAX_RETRY_INTERVAL,
+            )
+
+        except (
+            urllib.error.URLError,
+            socket.timeout,
+            TimeoutError,
+            OSError,
+            ValueError,
+        ) as error:
+            logging.error(
+                "Sunucu bağlantısı kurulamadı: %s",
+                error,
+            )
+            retry_interval = min(
+                max(retry_interval * 2, interval),
+                MAX_RETRY_INTERVAL,
+            )
+
+        except Exception:
+            logging.exception(
+                "Ajan çalışırken beklenmeyen hata oluştu."
+            )
+            retry_interval = min(
+                max(retry_interval * 2, interval),
+                MAX_RETRY_INTERVAL,
+            )
+
+        time.sleep(retry_interval)
 
 
 def main():
@@ -206,42 +315,23 @@ def main():
 
     args = parser.parse_args()
 
-    try:
-        config = load_config(args.config)
-    except (OSError, ValueError, json.JSONDecodeError) as error:
-        parser.error(f"Ajan ayarları okunamadı: {error}")
-
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s - %(levelname)s - %(message)s",
     )
 
-    logging.info("Akıllı Tahta Ajanı başlatıldı.")
-    logging.info("Sürüm: %s", AGENT_VERSION)
+    try:
+        config = load_config(args.config)
 
-    while True:
-        try:
-            result = send_heartbeat(
-                config["server_url"],
-                config["agent_token"],
-            )
+    except (
+        OSError,
+        ValueError,
+        json.JSONDecodeError,
+        RuntimeError,
+    ) as error:
+        parser.error(f"Ajan ayarları okunamadı: {error}")
 
-            poll_operations(
-                config["server_url"],
-                config["agent_token"],
-                result["device_id"],
-            )
-
-        except urllib.error.HTTPError as error:
-            logging.error(
-                "Sunucu HTTP hatası: %s",
-                error.code
-            )
-
-        except Exception as error:
-            logging.error("Bağlantı kurulamadı: %s", error)
-
-        time.sleep(config["interval_seconds"])
+    run_agent(config)
 
 
 if __name__ == "__main__":
