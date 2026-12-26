@@ -5,6 +5,30 @@ import subprocess
 from pathlib import Path
 
 
+def get_operating_system_name():
+    """İşletim sisteminin kullanıcıya gösterilecek adını belirle."""
+    system = platform.system()
+
+    if system != "Linux":
+        return system
+
+    try:
+        release = platform.freedesktop_os_release()
+    except (OSError, AttributeError):
+        return "Linux"
+
+    identity = " ".join([
+        release.get("ID", ""),
+        release.get("ID_LIKE", ""),
+        release.get("PRETTY_NAME", ""),
+    ]).lower()
+
+    if "pardus" in identity:
+        return "Pardus"
+
+    return release.get("PRETTY_NAME") or "Linux"
+
+
 def collect():
     """Tahtanın donanım ve işletim sistemi bilgilerini topla."""
     import psutil
@@ -22,6 +46,7 @@ def collect():
         "ram_gib": round(memory.total / (1024 ** 3), 2),
         "disk_gib": round(disk.total / (1024 ** 3), 2),
         "os_release": platform.release(),
+        "operating_system": get_operating_system_name(),
     }
 
     if platform.system() == "Linux":
@@ -34,7 +59,6 @@ def collect():
         except (OSError, AttributeError):
             pass
 
-        # Pardus üzerindeki Ahenk servisini kontrol et.
         if shutil.which("systemctl"):
             try:
                 process = subprocess.run(
