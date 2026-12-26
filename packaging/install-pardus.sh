@@ -1,26 +1,87 @@
-#!/bin/bash
-set -euo pipefail
 
-cd "$(dirname "$0")/.."
+#!/usr/bin/env bash
+set -Eeuo pipefail
 
-[[ $EUID == 0 ]] || {
-    echo 'sudo ile çalıştırın'
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+
+APP_DIR="/opt/akilli-tahta"
+SERVICE_NAME="akilli-tahta-agent.service"
+SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
+CONFIG_FILE="/etc/akilli-tahta-agent/config.json"
+
+echo "Akıllı Tahta Ajanı Pardus Kurulumu"
+echo "-----------------------------------"
+
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "HATA: Kurulumu sudo ile çalıştırmalısınız."
     exit 1
-}
-
-apt-get install -y python3 python3-psutil
-
-install -d -m 755 /opt/akilli-tahta/agent
-
-install -m 644 agent/*.py /opt/akilli-tahta/agent/
-
-install -m 644 packaging/akilli-tahta-agent.service /etc/systemd/system/
-
-cd /opt/akilli-tahta
-
-if [[ ! -f /etc/akilli-tahta-agent/config.json ]]; then
-    python3 -m agent.setup_agent
 fi
 
+cd "$PROJECT_ROOT"
+
+for file in \
+    agent/__init__.py \
+    agent/agent.py \
+    agent/identity.py \
+    agent/setup_agent.py \
+    agent/telemetry.py \
+    packaging/akilli-tahta-agent.service
+do
+    if [[ ! -f "$file" ]]; then
+        echo "HATA: Gerekli dosya bulunamadı: $file"
+        exit 1
+    fi
+done
+
+echo "[1/7] Paket listeleri güncelleniyor..."
+apt-get update
+
+echo "[2/7] Gerekli Python paketleri kuruluyor..."
+apt-get install -y python3 python3-psutil
+
+echo "[3/7] Çalışan eski ajan durduruluyor..."
+systemctl stop "$SERVICE_NAME" 2>/dev/null || true
+
+echo "[4/7] Ajan dosyaları kuruluyor..."
+install -d -m 755 "$APP_DIR"
+install -d -m 755 "$APP_DIR/agent"
+install -d -m 700 /var/lib/akilli-tahta-agent
+
+install -m 644 agent/*.py "$APP_DIR/agent/"
+
+echo "[5/7] Sistem servisi kuruluyor..."
+install -m 644 \
+    packaging/akilli-tahta-agent.service \
+    "$SERVICE_FILE"
+
+echo "[6/7] Ajan ayarları kontrol ediliyor..."
+
+if [[ ! -f "$CONFIG_FILE" ]]; then
+    echo "İlk kurulum: Sunucu adresi ve tahtaya özel anahtar girilecek."
+    cd "$APP_DIR"
+    python3 -m agent.setup_agent
+else
+    echo "Mevcut ajan ayarları korunuyor."
+fi
+
+echo "[7/7] Ajan servisi etkinleştiriliyor..."
+
+cd "$APP_DIR"
+
+python3 -m compileall -q agent
+
 systemctl daemon-reload
-systemctl enable --now akilli-tahta-agent.service
+systemctl enable --now "$SERVICE_NAME"
+
+if systemctl is-active --quiet "$SERVICE_NAME"; then
+    echo
+    echo "KURULUM BAŞARILI"
+    echo "Ajan servisi çalışıyor."
+else
+    echo
+    echo "HATA: Ajan servisi başlatılamadı."
+    echo "Hata kayıtları:"
+    journalctl -u "$SERVICE_NAME" -n 30 --no-pager || true
+    exit 1
+fi
