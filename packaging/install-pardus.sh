@@ -10,8 +10,8 @@ SERVICE_NAME="akilli-tahta-agent.service"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
 CONFIG_FILE="/etc/akilli-tahta-agent/config.json"
 
-echo "Akıllı Tahta Ajanı Pardus Kurulumu"
-echo "-----------------------------------"
+echo "Akıllı Tahta Ajanı Güvenli Pardus Kurulumu"
+echo "-------------------------------------------"
 
 if [[ "${EUID}" -ne 0 ]]; then
     echo "HATA: Kurulumu sudo ile çalıştırmalısınız."
@@ -40,7 +40,7 @@ apt-get update
 echo "[2/7] Gerekli Python paketleri kuruluyor..."
 apt-get install -y python3 python3-psutil
 
-echo "[3/7] Çalışan eski ajan durduruluyor..."
+echo "[3/7] Eski ajan durduruluyor..."
 systemctl stop "$SERVICE_NAME" 2>/dev/null || true
 
 echo "[4/7] Ajan dosyaları kuruluyor..."
@@ -55,10 +55,14 @@ install -m 644 \
     packaging/akilli-tahta-agent.service \
     "$SERVICE_FILE"
 
-echo "[6/7] Ajan ayarları kontrol ediliyor..."
+echo "[6/7] Güvenli ilk kayıt kontrol ediliyor..."
 
 if [[ ! -f "$CONFIG_FILE" ]]; then
-    echo "İlk kurulum: Sunucu adresi ve tahtaya özel anahtar girilecek."
+    echo
+    echo "Bu tahta henüz kayıtlı değil."
+    echo "Panelden bu tahtaya özel tek kullanımlık kod üretin."
+    echo
+
     cd "$APP_DIR"
     python3 -m agent.setup_agent
 else
@@ -68,7 +72,6 @@ fi
 echo "[7/7] Ajan servisi etkinleştiriliyor..."
 
 cd "$APP_DIR"
-
 python3 -m compileall -q agent
 
 systemctl daemon-reload
@@ -81,7 +84,6 @@ if systemctl is-active --quiet "$SERVICE_NAME"; then
 else
     echo
     echo "HATA: Ajan servisi başlatılamadı."
-    echo "Hata kayıtları:"
     journalctl -u "$SERVICE_NAME" -n 30 --no-pager || true
     exit 1
 fi
