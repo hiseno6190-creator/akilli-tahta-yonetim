@@ -1,14 +1,32 @@
+
 [Unit]
-Description=Akilli Tahta Yonetim Ajanı
+Description=Akilli Tahta Yonetim Ajani
 After=network-online.target
 Wants=network-online.target
+
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
 [Service]
+Type=simple
+
 WorkingDirectory=/opt/akilli-tahta
+
 ExecStart=/usr/bin/python3 -m agent.agent
+
 Restart=on-failure
 RestartSec=10
+TimeoutStopSec=20
+
+UMask=0077
+
+StateDirectory=akilli-tahta-agent
+StateDirectoryMode=0700
+
 NoNewPrivileges=true
 ProtectSystem=full
+ProtectHome=true
 PrivateTmp=true
+
 [Install]
 WantedBy=multi-user.target
