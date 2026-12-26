@@ -5,6 +5,7 @@ from security import (
     create_agent_token,
     verify_agent_token,
 )
+from enrollment import router as enrollment_router
 from fastapi import FastAPI, Depends, HTTPException, status, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -92,6 +93,7 @@ app = FastAPI(
     description="Okuldaki yetkili akıllı tahtaların yönetim sunucusu.",
     version="0.5.0",
 )
+app.include_router(enrollment_router)
 # Windows hata kayıt sistemi
 LOG_DIR = Path(os.getenv("APPDATA", str(Path.home())))
 LOG_DIR = LOG_DIR / "AkilliTahtaYonetim"
@@ -476,8 +478,6 @@ app.include_router(operations_router)
 
 # Web panelinin statik dosyalarını sun
 if FRONTEND_DIR.exists():
-from enrollment import router as enrollment_router
-app.include_router(enrollment_router)
     app.mount(
         "/",
         StaticFiles(directory=FRONTEND_DIR, html=True),
