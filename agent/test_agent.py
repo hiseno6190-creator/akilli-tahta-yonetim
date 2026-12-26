@@ -28,7 +28,11 @@ class AgentTests(unittest.TestCase):
     def create_config(self, data):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-
+        data = dict(data)
+        data.setdefault(
+            "device_mac_address",
+            "aa:bb:cc:dd:ee:01",
+        )
         config_path = Path(temp_dir.name) / "config.json"
         config_path.write_text(
             json.dumps(data),
