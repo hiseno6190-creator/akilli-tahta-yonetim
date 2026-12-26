@@ -34,6 +34,7 @@ type Board = {
   operating_system: string | null;
   agent_version: string | null;
   status: string;
+  agent_configured: boolean;
   registered_at: string;
   last_seen: string | null;
 };
@@ -1013,14 +1014,22 @@ useEffect(() => {
                         <td>{board.ip_address || '—'}</td>
                         <td>{board.telemetry?.os_release || board.operating_system || 'Belirtilmedi'}{board.telemetry && <small style={{display: 'block'}}>CPU %{board.telemetry.cpu_percent} · RAM %{board.telemetry.ram_percent} ({board.telemetry.ram_gib} GB) · Disk %{board.telemetry.disk_percent} ({board.telemetry.disk_gib} GB) · Ahenk: {board.telemetry.ahenk || '—'}</small>}</td>
                         <td>
-                          <span
-                            className={`status ${
-                              board.status === 'online' ? 'online' : 'offline'
-                            }`}
-                          >
-                            {board.status === 'online' ? 'Çevrim içi' : 'Çevrim dışı'}
-                          </span>
-                        </td>
+  <span
+    className={`status ${
+      board.status === 'online' ? 'online' : 'offline'
+    }`}
+  >
+    {board.status === 'online' ? 'Çevrim içi' : 'Çevrim dışı'}
+  </span>
+
+  <small style={{ display: 'block', marginTop: 5 }}>
+    {!board.agent_configured
+      ? 'Ajan anahtarı oluşturulmadı'
+      : board.last_seen
+        ? `Son bağlantı: ${new Date(board.last_seen).toLocaleString('tr-TR')}`
+        : 'Anahtar oluşturuldu · İlk bağlantı bekleniyor'}
+  </small>
+</td>
                         <td>
   <button
     className="row-button"
@@ -1050,8 +1059,8 @@ useEffect(() => {
             <div className="table-note">
               <ShieldCheck size={16} />
               <span>
-                Cihazlar gerçek veritabanından listelenir. Çevrim içi durumu,
-                ajan bağlantısı geliştirildiğinde güncellenecektir.
+                Cihazların bağlantı durumu ajanlardan gelen son bağlantı bildirimine
+göre güncellenir. Durum bilgileri otomatik olarak yenilenir.
               </span>
             </div>
           </div>
@@ -1095,7 +1104,10 @@ useEffect(() => {
     board={agentBoard}
     adminToken={activeAdminToken}
     apiUrl={API_URL}
-    onClose={() => setAgentBoard(null)}
+    onClose={() => {
+  setAgentBoard(null);
+  loadBoards();
+}}
   />
 )}
           {showForm && (
