@@ -45,4 +45,9 @@ jobs:
         
       - name: Tahta ajanı otomatik testleri
         working-directory: .
-        run: pytest -v agent/test_agent.py agent/test_identity.py agent/test_agent_config.py
+        run: >
+          pytest -v
+          agent/test_agent.py
+          agent/test_identity.py
+          agent/test_agent_config.py
+          agent/test_setup_agent.py
