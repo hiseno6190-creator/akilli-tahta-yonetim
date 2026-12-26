@@ -44,7 +44,11 @@ jobs:
       - name: API otomatik testlerini çalıştır
         working-directory: backend
         run: pytest -v test_api.py
-        
+
+      - name: Ajan kayıt sistemi otomatik testleri
+        working-directory: backend
+        run: pytest -v test_enrollment.py
+
       - name: Tahta ajanı otomatik testleri
         working-directory: .
         run: >
