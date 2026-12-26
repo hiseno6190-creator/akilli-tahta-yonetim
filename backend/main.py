@@ -5,7 +5,6 @@ from security import (
     create_agent_token,
     verify_agent_token,
 )
-from enrollment import router as enrollment_router
 from fastapi import FastAPI, Depends, HTTPException, status, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -88,6 +87,31 @@ with engine.begin() as connection:
             "ix_devices_device_id ON devices (device_id)"
         )
     )
+    # Ajan kayıt alanlarını mevcut veritabanlarına ekle.
+device_columns = {
+    column["name"]
+    for column in inspect(engine).get_columns("devices")
+}
+
+with engine.begin() as connection:
+    if "enrollment_code_hash" not in device_columns:
+        connection.execute(
+            text(
+                "ALTER TABLE devices "
+                "ADD COLUMN enrollment_code_hash VARCHAR(64)"
+            )
+        )
+
+    if "enrollment_expires_at" not in device_columns:
+        connection.execute(
+            text(
+                "ALTER TABLE devices "
+                "ADD COLUMN enrollment_expires_at DATETIME"
+            )
+        )
+
+# Veritabanı hazırlandıktan sonra kayıt yönlendiricisini yükle.
+from enrollment import router as enrollment_router
 app = FastAPI(
     title="Akıllı Tahta Yönetim Sistemi API",
     description="Okuldaki yetkili akıllı tahtaların yönetim sunucusu.",
