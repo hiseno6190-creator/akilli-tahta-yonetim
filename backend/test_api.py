@@ -560,3 +560,104 @@ def test_agent_configuration_status_without_token(client):
     assert device["agent_configured"] is False
     assert device["status"] == "offline"
     assert device["last_seen"] is None
+
+def test_wake_operation_disabled_by_default(client, monkeypatch):
+    monkeypatch.delenv("AKILLI_TAHTA_WOL_ENABLED", raising=False)
+
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:30",
+            "board_name": "WoL Güvenlik Testi",
+        },
+    )
+
+    response = client.post(
+        "/operations",
+        json={
+            "devices": [created.json()["id"]],
+            "action": "wake",
+        },
+    )
+
+    assert response.status_code == 403
+    assert "güvenlik nedeniyle kapalı" in response.json()["detail"]
+
+
+def test_wake_operation_requires_valid_mac(client, monkeypatch):
+    from models import Device
+
+    monkeypatch.setenv("AKILLI_TAHTA_WOL_ENABLED", "1")
+
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:31",
+            "board_name": "WoL MAC Testi",
+        },
+    )
+
+    with TestingSessionLocal() as db:
+        device = db.query(Device).filter_by(
+            id=created.json()["id"]
+        ).first()
+        device.mac_address = "INVALID-MAC"
+        db.commit()
+
+    response = client.post(
+        "/operations",
+        json={
+            "devices": [created.json()["id"]],
+            "action": "wake",
+        },
+    )
+
+    assert response.status_code == 200
+
+    from operations import Operation
+
+    with TestingSessionLocal() as db:
+        operation = db.query(Operation).first()
+        assert operation.state == "failed"
+
+
+def test_wake_operation_sends_packet_only_when_enabled(
+    client,
+    monkeypatch,
+):
+    from unittest.mock import MagicMock, patch
+
+    monkeypatch.setenv("AKILLI_TAHTA_WOL_ENABLED", "1")
+
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:32",
+            "board_name": "WoL Etkinlik Testi",
+        },
+    )
+
+    fake_socket = MagicMock()
+
+    with patch(
+        "operations.socket.socket"
+    ) as socket_factory:
+        socket_factory.return_value.__enter__.return_value = fake_socket
+
+        response = client.post(
+            "/operations",
+            json={
+                "devices": [created.json()["id"]],
+                "action": "wake",
+            },
+        )
+
+    assert response.status_code == 200
+    fake_socket.setsockopt.assert_called_once()
+    fake_socket.sendto.assert_called_once()
+
+    packet, destination = fake_socket.sendto.call_args[0]
+
+    assert len(packet) == 102
+    assert destination == ("255.255.255.255", 9)
+
