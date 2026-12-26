@@ -1,45 +1,20 @@
+
 from datetime import datetime, timedelta, timezone
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from sqlalchemy import inspect, text
 
-from databases import engine, get_db
+from databases import get_db
 from models import Device
 from security import (
     verify_admin_token,
     create_agent_token,
     hash_agent_token,
 )
-from enrollment_schemas import (
-    AgentEnrollmentRequest,
-)
+from enrollment_schemas import AgentEnrollmentRequest
 
 router = APIRouter()
-
-# Eski veritabanlarına yeni alanları güvenli şekilde ekle.
-columns = {
-    column["name"]
-    for column in inspect(engine).get_columns("devices")
-}
-
-with engine.begin() as connection:
-    if "enrollment_code_hash" not in columns:
-        connection.execute(
-            text(
-                "ALTER TABLE devices "
-                "ADD COLUMN enrollment_code_hash VARCHAR(64)"
-            )
-        )
-
-    if "enrollment_expires_at" not in columns:
-        connection.execute(
-            text(
-                "ALTER TABLE devices "
-                "ADD COLUMN enrollment_expires_at DATETIME"
-            )
-        )
 
 
 @router.post(
@@ -62,7 +37,6 @@ def create_enrollment_code(
             detail="Tahta bulunamadı.",
         )
 
-    # Yüksek entropili, tek kullanımlık kayıt kodu.
     code = secrets.token_urlsafe(24)
 
     device.enrollment_code_hash = hash_agent_token(code)
@@ -70,9 +44,8 @@ def create_enrollment_code(
         datetime.now(timezone.utc) + timedelta(minutes=30)
     )
 
-    # Yeni kayıt kodu oluşturulduğunda eski anahtarı iptal et.
-    device.agent_token_hash = None
-
+    # Eski ajan anahtarı yeni kayıt başarıyla tamamlanana
+    # kadar geçerli kalır.
     db.commit()
 
     return {
@@ -80,9 +53,7 @@ def create_enrollment_code(
         "board_name": device.board_name,
         "enrollment_code": code,
         "expires_in_minutes": 30,
-        "message": (
-            "Kod 30 dakika geçerlidir ve yalnızca bir kez kullanılabilir."
-        ),
+        "message": "Kod 30 dakika geçerlidir ve yalnızca bir kez kullanılabilir.",
     }
 
 
