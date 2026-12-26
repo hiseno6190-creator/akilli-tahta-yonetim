@@ -14,6 +14,16 @@ from agent.agent import (
 
 
 class AgentTests(unittest.TestCase):
+    def setUp(self):
+        self.identity_patcher = patch(
+            "agent.agent.get_device_identity",
+            return_value={
+                "device_id": "test-device",
+                "mac_address": "aa:bb:cc:dd:ee:01",
+            },
+        )
+        self.identity_patcher.start()
+        self.addCleanup(self.identity_patcher.stop)
 
     def create_config(self, data):
         temp_dir = tempfile.TemporaryDirectory()
