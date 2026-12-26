@@ -7,6 +7,8 @@ type AgentEnrollmentModalProps = {
     id: number;
     board_name: string;
     mac_address: string;
+    agent_configured: boolean;
+    last_seen: string | null;
   };
   adminToken: string;
   apiUrl: string;
@@ -32,12 +34,12 @@ export default function AgentEnrollmentModal({
   const [copied, setCopied] = useState(false);
 
   async function generateToken() {
-    const confirmed = window.confirm(
-      'Bu tahta için yeni bir ajan anahtarı üretilecek. ' +
-      'Önceden üretilmiş anahtar varsa artık geçersiz olacaktır. Devam edilsin mi?'
-    );
+    const warning = board.agent_configured
+      ? 'Bu tahtanın mevcut ajan anahtarı geçersiz olacak. ' +
+        'Tahtaya yeni anahtar girilene kadar ajan bağlantısı kesilebilir. Devam edilsin mi?'
+      : 'Bu tahta için yeni bir ajan anahtarı üretilecek. Devam edilsin mi?';
 
-    if (!confirmed) return;
+    if (!window.confirm(warning)) return;
 
     setLoading(true);
     setError('');
@@ -64,6 +66,11 @@ export default function AgentEnrollmentModal({
       }
 
       const result = data as TokenResponse;
+
+      if (!result.agent_token) {
+        throw new Error('Sunucu anahtar üretmedi.');
+      }
+
       setToken(result.agent_token);
     } catch (err) {
       setError(
@@ -141,11 +148,36 @@ export default function AgentEnrollmentModal({
           </p>
         </div>
 
+        {board.agent_configured && !token && (
+          <div
+            style={{
+              padding: 14,
+              borderRadius: 8,
+              background: '#fef3c7',
+              border: '1px solid #fcd34d',
+              marginBottom: 18,
+            }}
+          >
+            <strong>Bu tahta için daha önce anahtar üretilmiş.</strong>
+            <p style={{ marginBottom: 0 }}>
+              {board.last_seen
+                ? `Son bağlantı: ${new Date(board.last_seen).toLocaleString('tr-TR')}`
+                : 'Tahta henüz sunucuya bağlantı bildirmemiş.'}
+            </p>
+            <p style={{ marginBottom: 0 }}>
+              Mevcut anahtar güvenlik nedeniyle tekrar gösterilemez.
+              Yeni anahtar üretmek mevcut anahtarı geçersiz kılar.
+            </p>
+          </div>
+        )}
+
         {!token && (
           <div>
             <p>
-              Kuruluma başlamadan önce bu tahta için ajan anahtarı üret.
-              Anahtar yalnızca oluşturulduğu anda gösterilir.
+              {board.agent_configured
+                ? 'Gerekliyse yeni bir ajan anahtarı üretebilirsin.'
+                : 'Kuruluma başlamadan önce bu tahta için ajan anahtarı üret.'}
+              {' '}Anahtar yalnızca oluşturulduğu anda gösterilir.
             </p>
 
             <button
@@ -154,7 +186,9 @@ export default function AgentEnrollmentModal({
               disabled={loading}
             >
               <KeyRound size={17} />
-              {loading ? 'Anahtar oluşturuluyor...' : 'Yeni Ajan Anahtarı Üret'}
+              {loading
+                ? 'Anahtar oluşturuluyor...'
+                : 'Yeni Ajan Anahtarı Üret'}
             </button>
           </div>
         )}
