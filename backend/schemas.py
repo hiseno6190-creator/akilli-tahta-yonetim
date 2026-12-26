@@ -105,9 +105,6 @@ class Telemetry(BaseModel):
 
 
 class DeviceResponse(BaseModel):
-    telemetry: Telemetry | None = None
-    floor: str | None = Field(default=None, max_length=50)
-    classroom: str | None = Field(default=None, max_length=80)
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -119,6 +116,15 @@ class DeviceResponse(BaseModel):
     status: str
     registered_at: datetime
     last_seen: datetime | None
+
+    floor: str | None = Field(default=None, max_length=50)
+    classroom: str | None = Field(default=None, max_length=80)
+    telemetry: Telemetry | None = None
+
+    # Anahtarın kendisi değil, yalnızca oluşturulmuş olma durumu
+    agent_configured: bool = False
+
+
 class AgentHeartbeat(BaseModel):
     telemetry: Telemetry | None = None
     device_id: UUID
@@ -138,6 +144,6 @@ class AgentHeartbeat(BaseModel):
 
         return value
 
+
 class NetworkScanRequest(BaseModel):
     network: str = Field(min_length=1, max_length=43)
-
