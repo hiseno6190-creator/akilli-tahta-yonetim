@@ -46,6 +46,16 @@ def load_config(config_path):
 
     if not isinstance(config, dict):
         raise ValueError("Ayar dosyasının içeriği geçersiz.")
+            saved_mac = config.get("device_mac_address")
+    current_mac = get_device_identity()["mac_address"]
+
+    if (
+        not isinstance(saved_mac, str)
+        or saved_mac.strip().lower() != current_mac.strip().lower()
+    ):
+        raise ValueError(
+            "Ajan ayarları bu tahtaya ait değil. MAC adresi eşleşmedi."
+        )
 
     server_url = config.get("server_url")
     token = config.get("agent_token")
