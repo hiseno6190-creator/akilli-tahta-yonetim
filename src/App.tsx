@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import AgentEnrollmentModal from './AgentEnrollmentModal';
+import AgentHealthPanel from './AgentHealthPanel';
 import {
   LayoutDashboard,
   Monitor,
@@ -860,6 +861,9 @@ useEffect(() => {
               <small>{apiOnline ? 'Sunucuya erişilebiliyor' : 'Bağlantı bekleniyor'}</small>
             </div>
           </div>
+          {activePage === 'overview' && (
+  <AgentHealthPanel boards={boards} />
+)}
 
           <div className="section-heading board-heading">
             <div>
