@@ -165,7 +165,7 @@ function AgentHealthPanel({ boards }: Props) {
         <div style={cardStyle}>
           <span style={titleStyle}>Ajan anahtarı olan</span>
           <strong style={numberStyle}>
-            {configured}/{boards.length}
+            {configured.length}/{boards.length}
           </strong>
         </div>
 
