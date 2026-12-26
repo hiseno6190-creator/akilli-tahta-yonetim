@@ -15,10 +15,11 @@ type AgentEnrollmentModalProps = {
   onClose: () => void;
 };
 
-type TokenResponse = {
+type EnrollmentResponse = {
   device_id: number;
   board_name: string;
-  agent_token: string;
+  enrollment_code: string;
+  expires_in_minutes: number;
   message: string;
 };
 
@@ -28,27 +29,26 @@ export default function AgentEnrollmentModal({
   apiUrl,
   onClose,
 }: AgentEnrollmentModalProps) {
-  const [token, setToken] = useState('');
+  const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
 
-  async function generateToken() {
+  async function generateCode() {
     const warning = board.agent_configured
-      ? 'Bu tahtanın mevcut ajan anahtarı geçersiz olacak. ' +
-        'Tahtaya yeni anahtar girilene kadar ajan bağlantısı kesilebilir. Devam edilsin mi?'
-      : 'Bu tahta için yeni bir ajan anahtarı üretilecek. Devam edilsin mi?';
+      ? 'Mevcut ajan anahtarı geçersiz olacak. Yeni kayıt tamamlanana kadar bağlantı kesilebilir. Devam edilsin mi?'
+      : 'Bu tahta için tek kullanımlık kayıt kodu üretilecek. Devam edilsin mi?';
 
     if (!window.confirm(warning)) return;
 
     setLoading(true);
     setError('');
-    setToken('');
+    setCode('');
     setCopied(false);
 
     try {
       const response = await fetch(
-        `${apiUrl}/devices/${board.id}/agent-token`,
+        `${apiUrl}/devices/${board.id}/enrollment-code`,
         {
           method: 'POST',
           headers: {
@@ -60,39 +60,35 @@ export default function AgentEnrollmentModal({
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.detail || `İstek başarısız: ${response.status}`
-        );
+        throw new Error(data.detail || `İstek başarısız: ${response.status}`);
       }
 
-      const result = data as TokenResponse;
+      const result = data as EnrollmentResponse;
 
-      if (!result.agent_token) {
-        throw new Error('Sunucu anahtar üretmedi.');
+      if (!result.enrollment_code) {
+        throw new Error('Sunucu kayıt kodu üretmedi.');
       }
 
-      setToken(result.agent_token);
+      setCode(result.enrollment_code);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Ajan anahtarı oluşturulamadı.'
+          : 'Kayıt kodu oluşturulamadı.'
       );
     } finally {
       setLoading(false);
     }
   }
 
-  async function copyToken() {
-    if (!token) return;
+  async function copyCode() {
+    if (!code) return;
 
     try {
-      await navigator.clipboard.writeText(token);
+      await navigator.clipboard.writeText(code);
       setCopied(true);
     } catch {
-      setError(
-        'Otomatik kopyalama başarısız. Anahtarı seçip elle kopyalayın.'
-      );
+      setError('Otomatik kopyalama başarısız. Kodu elle kopyalayın.');
     }
   }
 
@@ -106,7 +102,7 @@ export default function AgentEnrollmentModal({
                 size={20}
                 style={{ verticalAlign: 'middle', marginRight: 8 }}
               />
-              Ajan Kaydı ve Kurulumu
+              Güvenli Ajan Kaydı
             </h2>
             <p>{board.board_name}</p>
           </div>
@@ -120,11 +116,9 @@ export default function AgentEnrollmentModal({
           </button>
         </div>
 
-        <div style={{ marginBottom: 18 }}>
-          <div className="readonly-mac">
-            Tahtanın MAC adresi
-            <strong>{board.mac_address}</strong>
-          </div>
+        <div className="readonly-mac">
+          Tahtanın fiziksel MAC adresi
+          <strong>{board.mac_address}</strong>
         </div>
 
         <div
@@ -133,73 +127,46 @@ export default function AgentEnrollmentModal({
             borderRadius: 8,
             background: '#eff6ff',
             border: '1px solid #bfdbfe',
+            marginTop: 16,
             marginBottom: 18,
           }}
         >
           <strong style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <ShieldCheck size={18} />
-            Tahtaya özel güvenli bağlantı
+            Tek kullanımlık güvenli kayıt
           </strong>
-
           <p style={{ marginBottom: 0 }}>
-            Her tahta için ayrı bir anahtar üretilir. Aynı Pardus
-            imajını birden fazla tahtaya kurabilirsin; her tahta
-            kendi MAC adresi ve cihaz kimliğiyle tanınır.
+            Bu kod yalnızca bu tahtanın MAC adresiyle kullanılabilir.
+            Sunucu kodu doğruladıktan sonra tahtaya özel kalıcı ajan
+            anahtarı üretir. Kod 30 dakika geçerlidir ve bir kez kullanılır.
           </p>
         </div>
 
-        {board.agent_configured && !token && (
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 8,
-              background: '#fef3c7',
-              border: '1px solid #fcd34d',
-              marginBottom: 18,
-            }}
-          >
-            <strong>Bu tahta için daha önce anahtar üretilmiş.</strong>
-            <p style={{ marginBottom: 0 }}>
-              {board.last_seen
-                ? `Son bağlantı: ${new Date(board.last_seen).toLocaleString('tr-TR')}`
-                : 'Tahta henüz sunucuya bağlantı bildirmemiş.'}
-            </p>
-            <p style={{ marginBottom: 0 }}>
-              Mevcut anahtar güvenlik nedeniyle tekrar gösterilemez.
-              Yeni anahtar üretmek mevcut anahtarı geçersiz kılar.
-            </p>
-          </div>
-        )}
-
-        {!token && (
-          <div>
+        {!code && (
+          <>
             <p>
-              {board.agent_configured
-                ? 'Gerekliyse yeni bir ajan anahtarı üretebilirsin.'
-                : 'Kuruluma başlamadan önce bu tahta için ajan anahtarı üret.'}
-              {' '}Anahtar yalnızca oluşturulduğu anda gösterilir.
+              Kurulumdan önce bu tahta için kayıt kodu üretin.
+              Daha önce kayıtlıysa yeni kod eski ajan anahtarını iptal eder.
             </p>
 
             <button
               className="primary-button"
-              onClick={generateToken}
+              onClick={generateCode}
               disabled={loading}
             >
               <KeyRound size={17} />
-              {loading
-                ? 'Anahtar oluşturuluyor...'
-                : 'Yeni Ajan Anahtarı Üret'}
+              {loading ? 'Kod oluşturuluyor...' : 'Tek Kullanımlık Kod Üret'}
             </button>
-          </div>
+          </>
         )}
 
-        {token && (
-          <div>
+        {code && (
+          <>
             <label>
-              Tahtaya özel ajan anahtarı
+              Bu tahtaya özel kayıt kodu
               <textarea
                 readOnly
-                value={token}
+                value={code}
                 rows={3}
                 style={{
                   width: '100%',
@@ -213,11 +180,11 @@ export default function AgentEnrollmentModal({
 
             <button
               className="secondary-button"
-              onClick={copyToken}
+              onClick={copyCode}
               style={{ marginTop: 10 }}
             >
               <Copy size={16} />
-              {copied ? 'Kopyalandı' : 'Anahtarı Kopyala'}
+              {copied ? 'Kopyalandı' : 'Kayıt Kodunu Kopyala'}
             </button>
 
             <div
@@ -229,49 +196,38 @@ export default function AgentEnrollmentModal({
                 border: '1px solid #fcd34d',
               }}
             >
-              <strong>Önemli güvenlik uyarısı</strong>
+              <strong>Güvenlik uyarısı</strong>
               <p style={{ marginBottom: 0 }}>
-                Bu anahtarı güvenli şekilde sakla. Pencereyi kapattığında
-                panel anahtarı tekrar gösteremez. Yeni anahtar üretirsen
-                eski anahtar geçersiz olur.
-              </p>
+                Kodu yalnızca ilgili tahtanın ilk kurulumunda kullanın.
+                Kod kullanıldıktan sonra tekrar geçerli olmayacaktır.
+              </p            >
             </div>
 
-            <h3 style={{ marginTop: 22 }}>Pardus tahtasına kurulum</h3>
+            <h3 style={{ marginTop: 22 }}>Pardus tahtasında kurulum</h3>
 
             <ol style={{ paddingLeft: 22, lineHeight: 1.8 }}>
-              <li>
-                Projenin dosyalarını Pardus tahtasına indir veya kopyala.
-              </li>
-              <li>
-                Proje klasörünü aç ve terminali bu klasörde başlat.
-              </li>
-              <li>
-                Kurulum komutunu çalıştır:
-                <pre
-                  style={{
-                    whiteSpace: 'pre-wrap',
-                    overflowWrap: 'anywhere',
-                    padding: 10,
-                    borderRadius: 6,
-                    background: '#f1f5f9',
-                  }}
-                >
-                  sudo bash packaging/install-pardus.sh
-                </pre>
-              </li>
-              <li>
-                Kurulum sorularında sunucu adresini ve yukarıdaki
-                tahtaya özel anahtarı gir.
-              </li>
+              <li>Proje dosyalarını Pardus tahtasına kopyalayın.</li>
+              <li>Proje klasöründe terminal açın.</li>
+              <li>Kurulumu başlatın:</li>
             </ol>
 
+            <pre
+              style={{
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
+                padding: 10,
+                borderRadius: 6,
+                background: '#f1f5f9',
+              }}
+            >
+              sudo bash packaging/install-pardus.sh
+            </pre>
+
             <p>
-              Kurulum tamamlandıktan sonra ajan sunucuya bağlanır.
-              Tahtanın IP adresi, işletim sistemi ve donanım bilgileri
-              bağlantı geldikçe panele aktarılır.
+              Kurulum sırasında sunucu adresini ve bu kayıt kodunu girin.
+              Sunucu tahtaya özel ajan anahtarını otomatik oluşturacaktır.
             </p>
-          </div>
+          </>
         )}
 
         {error && (
@@ -281,10 +237,7 @@ export default function AgentEnrollmentModal({
         )}
 
         <div className="modal-actions">
-          <button
-            className="secondary-button"
-            onClick={onClose}
-          >
+          <button className="secondary-button" onClick={onClose}>
             Kapat
           </button>
         </div>
