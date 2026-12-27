@@ -661,3 +661,156 @@ def test_wake_operation_sends_packet_only_when_enabled(
     assert len(packet) == 102
     assert destination == ("255.255.255.255", 9)
 
+def _prepare_operation_board(
+    client,
+    mac,
+    operating_system=None,
+    last_seen=None,
+):
+    import uuid
+    from datetime import datetime, timezone
+    from models import Device
+
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": mac,
+            "board_name": "Güvenlik Test Tahtası",
+        },
+    )
+
+    assert created.status_code == 201
+
+    board_id = created.json()["id"]
+
+    token_response = client.post(
+        f"/devices/{board_id}/agent-token"
+    )
+
+    assert token_response.status_code == 200
+
+    with TestingSessionLocal() as db:
+        device = db.query(Device).filter_by(id=board_id).first()
+
+        device.device_id = str(uuid.uuid4())
+        device.operating_system = operating_system
+        device.last_seen = last_seen
+
+        db.commit()
+
+    return board_id
+
+
+def test_shutdown_rejects_unverified_manual_board(client):
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:A1",
+            "board_name": "Doğrulanmamış Tahta",
+        },
+    )
+
+    response = client.post(
+        "/operations",
+        json={
+            "devices": [created.json()["id"]],
+            "action": "shutdown",
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_shutdown_rejects_windows_device(client):
+    from datetime import datetime, timezone
+
+    board_id = _prepare_operation_board(
+        client,
+        "AA:BB:CC:DD:EE:A2",
+        operating_system="Windows",
+        last_seen=datetime.now(timezone.utc),
+    )
+
+    response = client.post(
+        "/operations",
+        json={
+            "devices": [board_id],
+            "action": "shutdown",
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_shutdown_rejects_stale_pardus_device(client):
+    from datetime import datetime, timedelta, timezone
+
+    board_id = _prepare_operation_board(
+        client,
+        "AA:BB:CC:DD:EE:A3",
+        operating_system="Pardus",
+        last_seen=datetime.now(timezone.utc) - timedelta(minutes=5),
+    )
+
+    response = client.post(
+        "/operations",
+        json={
+            "devices": [board_id],
+            "action": "shutdown",
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_shutdown_accepts_verified_online_pardus_board(client):
+    from datetime import datetime, timezone
+
+    board_id = _prepare_operation_board(
+        client,
+        "AA:BB:CC:DD:EE:A4",
+        operating_system="Pardus",
+        last_seen=datetime.now(timezone.utc),
+    )
+
+    response = client.post(
+        "/operations",
+        json={
+            "devices": [board_id],
+            "action": "shutdown",
+        },
+    )
+
+    assert response.status_code == 200
+
+
+def test_network_discovery_does_not_register_devices(client, monkeypatch):
+    monkeypatch.setattr(
+        "main.scan_local_network",
+        lambda network: {
+            "network": network,
+            "scanned_hosts": 254,
+            "found_count": 1,
+            "devices": [
+                {
+                    "ip_address": "192.168.1.50",
+                    "mac_address": "AA:BB:CC:DD:EE:A5",
+                    "responds_to_ping": True,
+                }
+            ],
+        },
+    )
+
+    scan = client.post(
+        "/network/scan",
+        json={"network": "192.168.1.0/24"},
+    )
+
+    assert scan.status_code == 200
+    assert scan.json()["found_count"] == 1
+
+    registered = client.get("/devices")
+
+    assert registered.status_code == 200
+    assert registered.json() == []
+
