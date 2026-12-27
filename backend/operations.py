@@ -1,5 +1,6 @@
 
 """Authenticated, persistent power-operation queue."""
+
 from datetime import datetime, timezone
 import os
 import re
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 from databases import Base, engine, get_db
 from models import Device
 from security import verify_admin_token, verify_agent_token
+from device_policy import is_verified_pardus_device
 
 
 router = APIRouter()
@@ -40,6 +42,7 @@ class Order(BaseModel):
 
 def send_wake_packet(mac_address: str):
     """Geçerli MAC adresine Wake-on-LAN paketi gönder."""
+
     if not re.fullmatch(
         r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}",
         mac_address,
@@ -66,6 +69,7 @@ def send_wake_packet(mac_address: str):
     dependencies=[Depends(verify_admin_token)],
 )
 def enqueue(order: Order, db: Session = Depends(get_db)):
+
     devices = (
         db.query(Device)
         .filter(Device.id.in_(set(order.devices)))
@@ -74,6 +78,32 @@ def enqueue(order: Order, db: Session = Depends(get_db)):
 
     if len(devices) != len(set(order.devices)):
         raise HTTPException(404, "Tahta bulunamadı")
+
+    # Kapatma ve yeniden başlatma yalnızca
+    # doğrulanmış, çevrimiçi Pardus tahtalarında yapılabilir.
+    if order.action in ("shutdown", "restart"):
+
+        unverified_devices = [
+            device
+            for device in devices
+            if not is_verified_pardus_device(device)
+        ]
+
+        if unverified_devices:
+            names = ", ".join(
+                f"{device.board_name} ({device.mac_address})"
+                for device in unverified_devices
+            )
+
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "İşlem güvenlik nedeniyle engellendi. "
+                    "Aşağıdaki tahtaların ajan bağlantısı, "
+                    "MAC adresi ve Pardus doğrulaması tamamlanmalı: "
+                    + names
+                ),
+            )
 
     # Wake-on-LAN yalnızca sunucuda açıkça etkinleştirilirse çalışır.
     if (
@@ -98,6 +128,7 @@ def enqueue(order: Order, db: Session = Depends(get_db)):
         raise HTTPException(400, "Saat dilimi gerekli")
 
     for device in devices:
+
         state = "pending"
 
         if order.action == "wake":
@@ -128,6 +159,7 @@ def enqueue(order: Order, db: Session = Depends(get_db)):
     dependencies=[Depends(verify_admin_token)],
 )
 def history(db: Session = Depends(get_db)):
+
     return [
         {
             "id": operation.id,
@@ -145,6 +177,7 @@ def history(db: Session = Depends(get_db)):
 
 
 def authenticate(device_id, token, db):
+
     device = (
         db.query(Device)
         .filter_by(device_id=device_id)
@@ -162,6 +195,12 @@ def authenticate(device_id, token, db):
     ):
         raise HTTPException(401, "Geçersiz cihaz kimliği")
 
+    if not is_verified_pardus_device(device):
+        raise HTTPException(
+            403,
+            "Bu cihaz doğrulanmış ve çevrimiçi bir Pardus tahtası değil.",
+        )
+
     return device
 
 
@@ -171,7 +210,9 @@ def claim(
     x_agent_token: str | None = Header(None),
     db: Session = Depends(get_db),
 ):
+
     device = authenticate(device_id, x_agent_token, db)
+
     now = datetime.now(timezone.utc).replace(tzinfo=None)
 
     operation = (
@@ -218,6 +259,7 @@ def result(
     x_agent_token: str | None = Header(None),
     db: Session = Depends(get_db),
 ):
+
     device = authenticate(device_id, x_agent_token, db)
 
     count = (
