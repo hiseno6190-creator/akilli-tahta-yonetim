@@ -35,15 +35,21 @@ jobs:
           pip install -r backend/requirements.txt
 
       - name: Python kodlarını kontrol et
-        run: python -m compileall backend
+        run: |
+          python -m compileall backend agent
 
       - name: FastAPI uygulamasını kontrol et
         working-directory: backend
-        run: python -c "import main; print('FastAPI uygulaması başarıyla yüklendi.')"
+        run: |
+          python -c "import main; print('FastAPI uygulaması başarıyla yüklendi.')"
 
       - name: API otomatik testlerini çalıştır
         working-directory: backend
         run: pytest -v test_api.py
+
+      - name: İşlem kuyruğu güvenlik testleri
+        working-directory: backend
+        run: pytest -v test_operations.py
 
       - name: Ajan kayıt sistemi otomatik testleri
         working-directory: backend
@@ -57,3 +63,4 @@ jobs:
           agent/test_identity.py
           agent/test_agent_config.py
           agent/test_setup_agent.py
+          agent/test_operations.py
