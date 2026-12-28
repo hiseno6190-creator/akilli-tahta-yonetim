@@ -35,7 +35,7 @@ def get_default_config_path():
 
 
 def load_config(config_path):
-    """Ayarları oku ve bu tahtaya ait olduğunu doğrula."""
+    """Ayarları MAC ve cihaz UUID kimliğiyle doğrula."""
     path = Path(config_path)
 
     if not path.is_file():
@@ -50,6 +50,7 @@ def load_config(config_path):
         raise ValueError("Ayar dosyasının içeriği geçersiz.")
 
     identity = get_device_identity()
+
     saved_mac = config.get("device_mac_address")
 
     if (
@@ -58,8 +59,46 @@ def load_config(config_path):
         != identity["mac_address"].strip().lower()
     ):
         raise ValueError(
-            "Ajan ayarları bu tahtaya ait değil. MAC adresi eşleşmedi."
+            "Ajan ayarları bu tahtaya ait değil. "
+            "MAC adresi eşleşmedi."
         )
+
+    saved_device_id = config.get("device_id")
+    current_device_id = identity["device_id"]
+
+    if saved_device_id is not None:
+        if saved_device_id != current_device_id:
+            raise ValueError(
+                "Ajan ayarları bu tahtaya ait değil. "
+                "Cihaz UUID kimliği eşleşmedi."
+            )
+    else:
+        # Eski ayar dosyaları için geriye dönük uyumluluk.
+        # İlk başarılı yerel doğrulamada UUID alanını ekle.
+        config["device_id"] = current_device_id
+        temporary_path = path.with_name(
+            path.name + ".tmp"
+        )
+
+        try:
+            with temporary_path.open(
+                "x",
+                encoding="utf-8",
+            ) as file:
+                json.dump(config, file, indent=2)
+                file.write("\n")
+
+            if os.name != "nt":
+                os.chmod(temporary_path, 0o600)
+
+            os.replace(temporary_path, path)
+
+        except Exception:
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass
+            raise
 
     server_url = config.get("server_url")
     token = config.get("agent_token")
@@ -81,6 +120,7 @@ def load_config(config_path):
         "server_url": validate_server_url(server_url),
         "agent_token": token,
         "interval_seconds": interval,
+        "device_id": current_device_id,
     }
 
 
