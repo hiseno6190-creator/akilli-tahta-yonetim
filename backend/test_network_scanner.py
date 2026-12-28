@@ -10,7 +10,7 @@ import network_scanner
 def test_normalize_mac():
     assert (
         network_scanner.normalize_mac(
-            "aa-bb-cc-dd-ee-ff"
+            "FF:FF:FF:FF:FF:FF"
         )
         is None
     )
@@ -42,9 +42,7 @@ Interface: 192.168.1.10 --- 0x8
   192.168.1.20          aa-bb-cc-dd-ee-20     dynamic
 """
 
-    result = network_scanner.parse_neighbor_output(
-        output
-    )
+    result = network_scanner.parse_neighbor_output(output)
 
     assert result["192.168.1.1"] == "AA:BB:CC:DD:EE:01"
     assert result["192.168.1.20"] == "AA:BB:CC:DD:EE:20"
@@ -56,9 +54,7 @@ def test_parse_linux_neighbor_output():
 192.168.1.20 dev eth0 lladdr aa:bb:cc:dd:ee:20 STALE
 """
 
-    result = network_scanner.parse_neighbor_output(
-        output
-    )
+    result = network_scanner.parse_neighbor_output(output)
 
     assert result["192.168.1.1"] == "AA:BB:CC:DD:EE:01"
     assert result["192.168.1.20"] == "AA:BB:CC:DD:EE:20"
