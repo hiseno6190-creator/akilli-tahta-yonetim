@@ -10,6 +10,7 @@ from unittest.mock import patch
 from agent.setup_agent import (
     create_config,
     validate_server_url,
+    prepare_existing_config,
 )
 
 
@@ -125,6 +126,53 @@ class SetupAgentTests(unittest.TestCase):
                     "test-token",
                     10,
                 )
+
+    def test_missing_config_returns_missing(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            result = prepare_existing_config(temp_dir)
+            self.assertEqual(result, "missing")
+
+    def test_matching_mac_preserves_config(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "config.json"
+            path.write_text(
+                json.dumps({
+                    "device_mac_address": "AA:BB:CC:DD:EE:01",
+                    "agent_token": "old-token",
+                }),
+                encoding="utf-8",
+            )
+
+            result = prepare_existing_config(temp_dir)
+
+            self.assertEqual(result, "matching")
+            self.assertTrue(path.exists())
+
+    def test_different_mac_removes_old_config(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "config.json"
+            path.write_text(
+                json.dumps({
+                    "device_mac_address": "AA:BB:CC:DD:EE:99",
+                    "agent_token": "old-board-token",
+                }),
+                encoding="utf-8",
+            )
+
+            result = prepare_existing_config(temp_dir)
+
+            self.assertEqual(result, "removed_stale")
+            self.assertFalse(path.exists())
+
+    def test_invalid_json_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "config.json"
+            path.write_text("{invalid", encoding="utf-8")
+
+            with self.assertRaises(RuntimeError):
+                prepare_existing_config(temp_dir)
+
+            self.assertTrue(path.exists())
 
     @unittest.skipIf(os.name == "nt", "Linux izin testi")
     def test_config_permissions_are_private(self):
