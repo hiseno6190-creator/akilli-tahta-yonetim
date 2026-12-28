@@ -50,7 +50,7 @@ def validate_server_url(server_url):
     return server_url.rstrip("/")
 
 
-def prepare_existing_config(directory=None):
+
 def prepare_existing_config(directory=None):
     """
     Mevcut ayarın fiziksel MAC ve varsa cihaz UUID
@@ -163,11 +163,12 @@ def create_config(directory, server_url, token, interval=60):
     config_path = directory / "config.json"
 
     config = {
-        "server_url": validate_server_url(server_url),
-        "agent_token": token.strip(),
-        "interval_seconds": interval,
-        "device_mac_address": identity["mac_address"],
-    }
+    "server_url": validate_server_url(server_url),
+    "agent_token": token.strip(),
+    "interval_seconds": interval,
+    "device_mac_address": identity["mac_address"],
+    "device_id": identity["device_id"],
+}
 
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     file_mode = 0o600 if os.name != "nt" else 0o666
