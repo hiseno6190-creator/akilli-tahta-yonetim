@@ -10,14 +10,14 @@ import urllib.error
 import urllib.request
 
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 from agent.identity import get_device_identity
 from agent.setup_agent import validate_server_url
 from agent.telemetry import collect, get_operating_system_name
 
 
-AGENT_VERSION = "1.5.1"
+AGENT_VERSION = "1.6.0"
 DEFAULT_INTERVAL = 60
 REQUEST_TIMEOUT = 15
 MAX_RETRY_INTERVAL = 300
@@ -65,7 +65,8 @@ def load_config(config_path):
     if saved_device_id is not None:
         if saved_device_id != current_device_id:
             raise ValueError(
-                "Ajan ayarları bu tahtaya ait değil. UUID kimliği eşleşmedi."
+                "Ajan ayarları bu tahtaya ait değil. "
+                "UUID kimliği eşleşmedi."
             )
     else:
         config["device_id"] = current_device_id
@@ -184,8 +185,42 @@ def send_heartbeat(server_url, token):
     return result
 
 
+def schedule_pxe_restart(operation_id):
+    """PXE BootNext ayarından sonra gecikmeli yeniden başlatma planla."""
+    if os.name == "nt":
+        command = [
+            "shutdown.exe",
+            "/r",
+            "/t",
+            "10",
+        ]
+    else:
+        command = [
+            "systemd-run",
+            "--quiet",
+            "--on-active=10s",
+            f"--unit=akilli-tahta-pxe-restart-{operation_id}",
+            "/usr/bin/systemctl",
+            "reboot",
+        ]
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=REQUEST_TIMEOUT,
+        check=False,
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            result.stderr.strip()
+            or "PXE sonrası yeniden başlatma planlanamadı."
+        )
+
+
 def poll_operations(server_url, token, device_id):
-    """Sunucudan izinli yönetim komutlarını al ve uygula."""
+    """Sunucudan doğrulanmış yönetim komutlarını al ve uygula."""
     if os.getenv("AKILLI_TAHTA_POWER_ENABLED") != "1":
         return
 
@@ -228,39 +263,79 @@ def poll_operations(server_url, token, device_id):
     operation_id = order.get("id")
     action = order.get("action")
 
-    if not isinstance(operation_id, int):
+    if (
+        isinstance(operation_id, bool)
+        or not isinstance(operation_id, int)
+    ):
         logging.warning("Komut kimliği geçersiz.")
         return
 
-    result_url = (
-        base + f"/{operation_id}/result?state="
-    )
+    def report_result(state, message):
+        query = urlencode({
+            "state": state,
+            "message": str(message)[:500],
+        })
 
-    if action == "configure_wol":
-        from agent.boot_config import configure_wol
+        return post(
+            base
+            + f"/{operation_id}/result?"
+            + query
+        )
 
-        result = configure_wol()
+    if action in (
+        "configure_wol",
+        "prepare_pxe",
+        "restart_pxe",
+    ):
+        from agent.boot_config import (
+            configure_wol,
+            prepare_pxe_boot,
+        )
 
-        if result["success"]:
-            post(result_url + "accepted")
-            logging.info(result["message"])
-        else:
-            post(result_url + "failed")
-            logging.error(result["message"])
+        try:
+            if action == "configure_wol":
+                result = configure_wol()
+            else:
+                result = prepare_pxe_boot()
 
-        return
+            if not result.get("success"):
+                report_result(
+                    "failed",
+                    result.get("message", "İşlem başarısız."),
+                )
+                logging.error(
+                    "Yönetim işlemi başarısız: %s",
+                    result.get("message"),
+                )
+                return
 
-    if action == "prepare_pxe":
-        from agent.boot_config import prepare_pxe_boot
+            if action == "restart_pxe":
+                schedule_pxe_restart(operation_id)
 
-        result = prepare_pxe_boot()
+                message = (
+                    result["message"]
+                    + " Yeniden başlatma 10 saniye sonrasına planlandı."
+                )
+            else:
+                message = result["message"]
 
-        if result["success"]:
-            post(result_url + "accepted")
-            logging.info(result["message"])
-        else:
-            post(result_url + "failed")
-            logging.error(result["message"])
+            report_result("accepted", message)
+            logging.info(message)
+
+        except Exception as error:
+            logging.exception(
+                "Önyükleme yönetim komutu uygulanamadı."
+            )
+
+            try:
+                report_result(
+                    "failed",
+                    f"İşlem uygulanamadı: {error}",
+                )
+            except Exception:
+                logging.exception(
+                    "İşlem sonucu sunucuya bildirilemedi."
+                )
 
         return
 
@@ -280,7 +355,10 @@ def poll_operations(server_url, token, device_id):
     command = commands.get(action)
 
     if command is None:
-        post(result_url + "failed")
+        report_result(
+            "failed",
+            f"Desteklenmeyen komut: {action}",
+        )
         logging.warning(
             "Desteklenmeyen komut reddedildi: %s",
             action,
@@ -288,8 +366,6 @@ def poll_operations(server_url, token, device_id):
         return
 
     try:
-        post(result_url + "accepted")
-
         subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
@@ -298,14 +374,24 @@ def poll_operations(server_url, token, device_id):
             close_fds=(os.name != "nt"),
         )
 
+        report_result(
+            "accepted",
+            "Yeniden başlatma/kapatma komutu başlatıldı.",
+        )
+
         logging.warning(
             "Uzaktan komut başlatıldı: %s",
             action,
         )
 
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as error:
         logging.exception(
             "Uzaktan komut çalıştırılamadı."
+        )
+
+        report_result(
+            "failed",
+            f"Komut başlatılamadı: {error}",
         )
 
 
