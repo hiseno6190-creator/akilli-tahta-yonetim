@@ -1,0 +1,12 @@
+[Unit]
+Description=Akilli Tahta Kalici Wake-on-LAN Ayari
+After=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/akilli-tahta
+ExecStart=/usr/bin/python3 -m agent.boot_config --apply-persistent-wol
+
+[Install]
+WantedBy=multi-user.target
