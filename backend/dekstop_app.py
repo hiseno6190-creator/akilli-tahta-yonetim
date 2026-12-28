@@ -1,3 +1,4 @@
+
 import os
 import sys
 import threading
@@ -7,6 +8,7 @@ import webbrowser
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog
+
 # Windows EXE modunda eksik çıktı kanallarını oluştur
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w", encoding="utf-8")
@@ -50,6 +52,7 @@ if not CONFIG_FILE.exists():
         "Yönetici parolası kaydedildi.",
         parent=root,
     )
+
     root.destroy()
 
 
@@ -57,11 +60,15 @@ if not CONFIG_FILE.exists():
 import uvicorn
 import main
 
+from server_discovery import ServerDiscoveryBroadcaster
 
-# LAN erişimi yalnızca güvenilir TLS sertifikası ile etkinleştirilir.
+
+# LAN erişimi yalnızca TLS sertifikası varsa açılır.
 cert = os.getenv("AKILLI_TAHTA_TLS_CERT")
 key = os.getenv("AKILLI_TAHTA_TLS_KEY")
+
 lan = bool(cert and key)
+
 server = uvicorn.Server(
     uvicorn.Config(
         main.app,
@@ -78,11 +85,16 @@ server_thread = threading.Thread(
     target=server.run,
     daemon=True,
 )
+
 server_thread.start()
 
 
 # Sunucunun hazır olmasını bekle
-local_url = os.getenv("AKILLI_TAHTA_LOCAL_URL", "https://localhost:8000" if lan else "http://127.0.0.1:8000")
+local_url = os.getenv(
+    "AKILLI_TAHTA_LOCAL_URL",
+    "https://localhost:8000" if lan else "http://127.0.0.1:8000",
+)
+
 server_ready = False
 
 for _ in range(60):
@@ -91,16 +103,34 @@ for _ in range(60):
             local_url + "/health",
             timeout=1,
         )
+
         server_ready = True
         break
+
     except Exception:
         time.sleep(0.5)
 
 
+# Sunucu hazırsa yerel ağda keşif sinyali yayınla.
+# api_ready=False olduğunda duyuru yalnızca IP bilgisidir.
+# Ajan bu durumda henüz API bağlantısı kurmamalıdır.
+discovery_service = None
+
+if server_ready:
+    discovery_service = ServerDiscoveryBroadcaster(
+        port=8000,
+        interval=5,
+        api_ready=lan,
+    )
+
+    discovery_service.start()
+
+
 # Masaüstü kontrol penceresi
 root = tk.Tk()
+
 root.title("Akıllı Tahta Yönetim Sistemi")
-root.geometry("390x190")
+root.geometry("390x210")
 root.resizable(False, False)
 
 if server_ready:
@@ -112,12 +142,24 @@ if server_ready:
         font=("Arial", 14, "bold"),
     ).pack(pady=15)
 
+    if lan:
+        status_text = (
+            "Yönetim paneli tarayıcıda açıldı.\n"
+            "Güvenli yerel ağ erişimi etkin."
+        )
+    else:
+        status_text = (
+            "Yönetim paneli tarayıcıda açıldı.\n"
+            "Sunucu IP keşif sinyali yayınlanıyor.\n"
+            "Tahta API bağlantısı TLS ayarı bekliyor."
+        )
+
     tk.Label(
         root,
-        text="Yönetim paneli tarayıcıda açıldı.\n"
-             "Uygulamayı kapatmak sunucuyu durdurur.",
+        text=status_text + "\nUygulamayı kapatmak sunucuyu durdurur.",
         font=("Arial", 10),
     ).pack(pady=5)
+
 else:
     tk.Label(
         root,
@@ -132,6 +174,9 @@ else:
 
 
 def close_app():
+    if discovery_service is not None:
+        discovery_service.stop()
+
     server.should_exit = True
     root.destroy()
 
