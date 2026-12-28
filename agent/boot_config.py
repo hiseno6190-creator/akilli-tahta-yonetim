@@ -1,13 +1,19 @@
-
+import json
 import os
 import re
 import subprocess
+import sys
+
 from pathlib import Path
 
 from agent.identity import get_device_identity
 
 
-def run_command(command, timeout=10):
+WOL_CONFIG = Path("/etc/akilli-tahta-agent/wol.json")
+WOL_SERVICE = "akilli-tahta-wol.service"
+
+
+def run_command(command, timeout=15):
     try:
         result = subprocess.run(
             command,
@@ -17,15 +23,14 @@ def run_command(command, timeout=10):
             check=False,
         )
         return result.returncode, result.stdout, result.stderr
+
     except (OSError, subprocess.TimeoutExpired) as error:
         return 1, "", str(error)
 
 
-def find_ethernet_interface():
-    identity = get_device_identity()
-    target_mac = identity["mac_address"].lower()
-
+def find_interface_by_mac(mac_address):
     root = Path("/sys/class/net")
+    target_mac = mac_address.strip().lower()
 
     if not root.exists():
         return None
@@ -38,16 +43,25 @@ def find_ethernet_interface():
             continue
 
         try:
-            mac = (
+            current_mac = (
                 interface / "address"
             ).read_text(encoding="utf-8").strip().lower()
 
-            if mac == target_mac:
+            if current_mac == target_mac:
                 return interface.name
+
         except OSError:
             continue
 
     return None
+
+
+def find_ethernet_interface():
+    identity = get_device_identity()
+
+    return find_interface_by_mac(
+        identity["mac_address"]
+    )
 
 
 def inspect_wol():
@@ -77,6 +91,7 @@ def inspect_wol():
         r"Supports Wake-on:\s*(\S+)",
         output,
     )
+
     current = re.search(
         r"Wake-on:\s*(\S+)",
         output,
@@ -93,47 +108,6 @@ def inspect_wol():
     }
 
 
-def configure_wol():
-    if os.name != "posix" or os.geteuid() != 0:
-        return {
-            "success": False,
-            "message": "WoL ayarı için Linux yönetici yetkisi gerekli.",
-        }
-
-    before = inspect_wol()
-
-    if before["wol_supported"] is not True:
-        return {
-            "success": False,
-            "message": "Ağ kartı Wake-on-LAN desteği bildirmiyor.",
-        }
-
-    interface = before["wol_interface"]
-
-    code, _, error = run_command(
-        ["ethtool", "-s", interface, "wol", "g"]
-    )
-
-    if code != 0:
-        return {
-            "success": False,
-            "message": error or "WoL etkinleştirilemedi.",
-        }
-
-    after = inspect_wol()
-
-    if after["wol_enabled"] is not True:
-        return {
-            "success": False,
-            "message": "WoL komutu verildi ancak yeniden kontrolde etkin görünmüyor.",
-        }
-
-    return {
-        "success": True,
-        "message": "WoL etkinleştirildi ve yeniden kontrol edildi.",
-    }
-
-
 def inspect_pxe():
     efi_path = Path("/sys/firmware/efi")
 
@@ -144,7 +118,7 @@ def inspect_pxe():
             "pxe_available": False,
             "pxe_entries": [],
             "pxe_bootnext": None,
-            "pxe_message": "UEFI bulunamadı. BIOS/Legacy modunda fiziksel kontrol gerekebilir.",
+            "pxe_message": "UEFI bulunamadı. Fiziksel kontrol gerekebilir.",
         }
 
     code, output, error = run_command(
@@ -191,6 +165,7 @@ def inspect_pxe():
     )
 
     secure_boot = None
+
     mok_code, mok_output, _ = run_command(
         ["mokutil", "--sb-state"]
     )
@@ -218,7 +193,134 @@ def inspect_pxe():
     }
 
 
+def apply_persistent_wol():
+    """Açılışta daha önce kaydedilmiş WoL ayarını uygula."""
+    if os.name != "posix" or os.geteuid() != 0:
+        return False
+
+    try:
+        config = json.loads(
+            WOL_CONFIG.read_text(encoding="utf-8")
+        )
+
+        mac_address = config["mac_address"]
+
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+    interface = find_interface_by_mac(mac_address)
+
+    if not interface:
+        return False
+
+    code, _, _ = run_command(
+        ["ethtool", "-s", interface, "wol", "g"]
+    )
+
+    if code != 0:
+        return False
+
+    return True
+
+
+def configure_wol():
+    """WoL ayarını etkinleştir ve kalıcı hâle getir."""
+    if os.name != "posix" or os.geteuid() != 0:
+        return {
+            "success": False,
+            "message": "WoL ayarı için Linux yönetici yetkisi gerekli.",
+        }
+
+    identity = get_device_identity()
+    mac_address = identity["mac_address"]
+
+    before = inspect_wol()
+
+    if before["wol_supported"] is not True:
+        return {
+            "success": False,
+            "message": "Ağ kartı Magic Packet WoL desteği bildirmiyor.",
+        }
+
+    interface = before["wol_interface"]
+
+    code, _, error = run_command(
+        ["ethtool", "-s", interface, "wol", "g"]
+    )
+
+    if code != 0:
+        return {
+            "success": False,
+            "message": error or "WoL etkinleştirilemedi.",
+        }
+
+    try:
+        WOL_CONFIG.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        temporary_path = WOL_CONFIG.with_suffix(".tmp")
+
+        temporary_path.write_text(
+            json.dumps({
+                "mac_address": mac_address,
+            }, indent=2),
+            encoding="utf-8",
+        )
+
+        os.chmod(temporary_path, 0o600)
+        temporary_path.replace(WOL_CONFIG)
+        os.chmod(WOL_CONFIG, 0o600)
+
+    except OSError as error:
+        return {
+            "success": False,
+            "message": f"Kalıcı WoL ayarı kaydedilemedi: {error}",
+        }
+
+    code, _, error = run_command(
+        ["systemctl", "daemon-reload"]
+    )
+
+    if code != 0:
+        return {
+            "success": False,
+            "message": error or "systemd yeniden yüklenemedi.",
+        }
+
+    code, _, error = run_command(
+        ["systemctl", "enable", "--now", WOL_SERVICE]
+    )
+
+    if code != 0:
+        return {
+            "success": False,
+            "message": (
+                error
+                or "Kalıcı WoL servisi etkinleştirilemedi."
+            ),
+        }
+
+    after = inspect_wol()
+
+    if after["wol_enabled"] is not True:
+        return {
+            "success": False,
+            "message": "WoL ayarı yeniden kontrolde doğrulanamadı.",
+        }
+
+    return {
+        "success": True,
+        "message": (
+            "WoL etkinleştirildi, kalıcı ayar kaydedildi "
+            "ve yeniden kontrol edildi."
+        ),
+    }
+
+
 def prepare_pxe_boot():
+    """Bir sonraki açılışı UEFI PXE olarak ayarla."""
     if os.name != "posix" or os.geteuid() != 0:
         return {
             "success": False,
@@ -230,13 +332,13 @@ def prepare_pxe_boot():
     if status["boot_mode"] != "UEFI":
         return {
             "success": False,
-            "message": "UEFI bulunamadı. PXE ayarı fiziksel olarak kontrol edilmeli.",
+            "message": "UEFI bulunamadı. PXE ayarı fiziksel kontrol gerektiriyor.",
         }
 
     if not status["pxe_entries"]:
         return {
             "success": False,
-            "message": "BIOS içinde tanınan bir UEFI PXE kaydı bulunamadı.",
+            "message": "UEFI içinde tanınan PXE açılış kaydı bulunamadı.",
         }
 
     entry = status["pxe_entries"][0]["number"]
@@ -248,7 +350,7 @@ def prepare_pxe_boot():
     if code != 0:
         return {
             "success": False,
-            "message": error or "Bir sonraki açılış PXE olarak ayarlanamadı.",
+            "message": error or "PXE açılış sırası ayarlanamadı.",
         }
 
     after = inspect_pxe()
@@ -256,20 +358,46 @@ def prepare_pxe_boot():
     if after["pxe_bootnext"] != entry:
         return {
             "success": False,
-            "message": "PXE ayarı yazıldı ancak yeniden kontrolde doğrulanamadı.",
+            "message": "PXE ayarı yazıldı ancak doğrulanamadı.",
         }
 
     return {
         "success": True,
         "message": (
             "Bir sonraki açılış PXE olarak ayarlandı. "
-            "Henüz yeniden başlatılmadı."
+            "Tahta henüz yeniden başlatılmadı."
         ),
     }
 
 
 def collect_boot_status():
     result = {}
-    result.update(inspect_wol())
-    result.update(inspect_pxe())
+
+    try:
+        result.update(inspect_wol())
+    except Exception:
+        result.update({
+            "wol_supported": None,
+            "wol_enabled": None,
+            "wol_interface": None,
+            "wol_message": "WoL bilgisi okunamadı.",
+        })
+
+    try:
+        result.update(inspect_pxe())
+    except Exception:
+        result.update({
+            "boot_mode": None,
+            "secure_boot": None,
+            "pxe_available": None,
+            "pxe_entries": [],
+            "pxe_bootnext": None,
+            "pxe_message": "PXE bilgisi okunamadı.",
+        })
+
     return result
+
+
+if __name__ == "__main__":
+    if "--apply-persistent-wol" in sys.argv:
+        sys.exit(0 if apply_persistent_wol() else 1)
