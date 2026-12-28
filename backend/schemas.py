@@ -94,6 +94,7 @@ class DeviceRestoreResult(BaseModel):
     message: str
 
 
+
 class Telemetry(BaseModel):
     cpu_percent: float = Field(ge=0, le=100)
     ram_percent: float = Field(ge=0, le=100)
@@ -102,6 +103,19 @@ class Telemetry(BaseModel):
     disk_gib: float = Field(ge=0)
     os_release: str = Field(max_length=200)
     ahenk: str | None = Field(default=None, max_length=40)
+
+    wol_supported: bool | None = None
+    wol_enabled: bool | None = None
+    wol_interface: str | None = Field(default=None, max_length=32)
+    wol_message: str | None = Field(default=None, max_length=250)
+
+    boot_mode: str | None = Field(default=None, max_length=20)
+    secure_boot: bool | None = None
+    pxe_available: bool | None = None
+    pxe_entries: list[dict] = Field(default_factory=list)
+    pxe_bootnext: str | None = Field(default=None, max_length=4)
+    pxe_message: str | None = Field(default=None, max_length=250)
+
 
 
 class DeviceResponse(BaseModel):
