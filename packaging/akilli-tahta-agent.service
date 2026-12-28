@@ -1,4 +1,3 @@
-
 [Unit]
 Description=Akilli Tahta Yonetim Ajani
 After=network-online.target
@@ -11,6 +10,8 @@ StartLimitBurst=5
 Type=simple
 
 WorkingDirectory=/opt/akilli-tahta
+
+Environment=AKILLI_TAHTA_POWER_ENABLED=1
 
 ExecStart=/usr/bin/python3 -m agent.agent
 
