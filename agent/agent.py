@@ -1,14 +1,13 @@
-
 import argparse
 import json
 import logging
 import os
-import platform
 import socket
 import subprocess
 import time
 import urllib.error
 import urllib.request
+
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -17,14 +16,13 @@ from agent.setup_agent import validate_server_url
 from agent.telemetry import collect, get_operating_system_name
 
 
-AGENT_VERSION = "1.4.0"
+AGENT_VERSION = "1.5.0"
 DEFAULT_INTERVAL = 60
 REQUEST_TIMEOUT = 15
 MAX_RETRY_INTERVAL = 300
 
 
 def get_default_config_path():
-    """İşletim sistemine göre ayar dosyasının konumunu belirle."""
     if os.name == "nt":
         base_dir = Path(
             os.getenv("PROGRAMDATA", r"C:\ProgramData")
@@ -35,7 +33,6 @@ def get_default_config_path():
 
 
 def load_config(config_path):
-    """Ayarları MAC ve cihaz UUID kimliğiyle doğrula."""
     path = Path(config_path)
 
     if not path.is_file():
@@ -59,8 +56,7 @@ def load_config(config_path):
         != identity["mac_address"].strip().lower()
     ):
         raise ValueError(
-            "Ajan ayarları bu tahtaya ait değil. "
-            "MAC adresi eşleşmedi."
+            "Ajan ayarları bu tahtaya ait değil. MAC eşleşmedi."
         )
 
     saved_device_id = config.get("device_id")
@@ -69,13 +65,11 @@ def load_config(config_path):
     if saved_device_id is not None:
         if saved_device_id != current_device_id:
             raise ValueError(
-                "Ajan ayarları bu tahtaya ait değil. "
-                "Cihaz UUID kimliği eşleşmedi."
+                "Ajan ayarları bu tahtaya ait değil. UUID eşleşmedi."
             )
     else:
-        # Eski ayar dosyaları için geriye dönük uyumluluk.
-        # İlk başarılı yerel doğrulamada UUID alanını ekle.
         config["device_id"] = current_device_id
+
         temporary_path = path.with_name(
             path.name + ".tmp"
         )
@@ -125,12 +119,10 @@ def load_config(config_path):
 
 
 def get_mac_address():
-    """Tahtanın fiziksel MAC adresini getir."""
     return get_device_identity()["mac_address"]
 
 
 def get_local_ip(server_url):
-    """Sunucuya ulaşmak için kullanılan yerel IP adresini bul."""
     parsed = urlparse(server_url)
 
     if not parsed.hostname:
@@ -140,7 +132,10 @@ def get_local_ip(server_url):
         443 if parsed.scheme == "https" else 80
     )
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock = socket.socket(
+        socket.AF_INET,
+        socket.SOCK_DGRAM,
+    )
 
     try:
         sock.connect((parsed.hostname, port))
@@ -150,7 +145,6 @@ def get_local_ip(server_url):
 
 
 def send_heartbeat(server_url, token):
-    """Tahtanın kimliğini ve sistem bilgilerini sunucuya gönder."""
     identity = get_device_identity()
 
     data = {
@@ -191,11 +185,12 @@ def send_heartbeat(server_url, token):
 
 
 def poll_operations(server_url, token, device_id):
-    """Sunucudan bu tahtaya gönderilen izinli komutları kontrol et."""
+    """Sunucudan izinli yönetim komutlarını al ve uygula."""
     if os.getenv("AKILLI_TAHTA_POWER_ENABLED") != "1":
         return
 
     safe_device_id = quote(str(device_id), safe="")
+
     base = (
         server_url
         + "/agent/operations/"
@@ -214,9 +209,12 @@ def poll_operations(server_url, token, device_id):
             request,
             timeout=REQUEST_TIMEOUT,
         ) as response:
-            return json.loads(
-                response.read().decode("utf-8")
-            )
+            content = response.read().decode("utf-8")
+
+        if not content:
+            return None
+
+        return json.loads(content)
 
     order = post(base + "/claim")
 
@@ -234,6 +232,38 @@ def poll_operations(server_url, token, device_id):
         logging.warning("Komut kimliği geçersiz.")
         return
 
+    result_url = (
+        base + f"/{operation_id}/result?state="
+    )
+
+    if action == "configure_wol":
+        from agent.boot_config import configure_wol
+
+        result = configure_wol()
+
+        if result["success"]:
+            post(result_url + "accepted")
+            logging.info(result["message"])
+        else:
+            post(result_url + "failed")
+            logging.error(result["message"])
+
+        return
+
+    if action == "prepare_pxe":
+        from agent.boot_config import prepare_pxe_boot
+
+        result = prepare_pxe_boot()
+
+        if result["success"]:
+            post(result_url + "accepted")
+            logging.info(result["message"])
+        else:
+            post(result_url + "failed")
+            logging.error(result["message"])
+
+        return
+
     commands = {
         "shutdown": (
             ["systemctl", "poweroff"]
@@ -248,17 +278,14 @@ def poll_operations(server_url, token, device_id):
     }
 
     command = commands.get(action)
-    result_url = (
-        base + f"/{operation_id}/result?state="
-    )
 
     if command is None:
         post(result_url + "failed")
-        logging.warning("Desteklenmeyen komut reddedildi.")
+        logging.warning("Desteklenmeyen komut reddedildi: %s", action)
         return
 
-    # Komut yalnızca açıkça etkinleştirildiğinde çalışır.
     try:
+        # Önce sunucuya komutun kabul edildiğini bildir.
         post(result_url + "accepted")
 
         subprocess.Popen(
@@ -275,11 +302,12 @@ def poll_operations(server_url, token, device_id):
         )
 
     except (OSError, subprocess.SubprocessError):
-        logging.exception("Uzaktan komut çalıştırılamadı.")
+        logging.exception(
+            "Uzaktan komut çalıştırılamadı."
+        )
 
 
 def run_agent(config):
-    """Ajanı çalıştır; bağlantı kesilirse yeniden dene."""
     server_url = config["server_url"]
     token = config["agent_token"]
     interval = config["interval_seconds"]
@@ -291,7 +319,10 @@ def run_agent(config):
 
     while True:
         try:
-            result = send_heartbeat(server_url, token)
+            result = send_heartbeat(
+                server_url,
+                token,
+            )
 
             device_id = result.get("device_id")
 
@@ -309,6 +340,7 @@ def run_agent(config):
                 "Sunucu HTTP hatası: %s",
                 error.code,
             )
+
             retry_interval = min(
                 max(retry_interval * 2, interval),
                 MAX_RETRY_INTERVAL,
@@ -325,6 +357,7 @@ def run_agent(config):
                 "Sunucu bağlantısı kurulamadı: %s",
                 error,
             )
+
             retry_interval = min(
                 max(retry_interval * 2, interval),
                 MAX_RETRY_INTERVAL,
@@ -334,6 +367,7 @@ def run_agent(config):
             logging.exception(
                 "Ajan çalışırken beklenmeyen hata oluştu."
             )
+
             retry_interval = min(
                 max(retry_interval * 2, interval),
                 MAX_RETRY_INTERVAL,
