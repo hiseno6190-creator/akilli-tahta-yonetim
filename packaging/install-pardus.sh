@@ -8,7 +8,6 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 APP_DIR="/opt/akilli-tahta"
 SERVICE_NAME="akilli-tahta-agent.service"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
-CONFIG_FILE="/etc/akilli-tahta-agent/config.json"
 
 echo "Akıllı Tahta Ajanı Güvenli Pardus Kurulumu"
 echo "-------------------------------------------"
@@ -55,23 +54,37 @@ install -m 644 \
     packaging/akilli-tahta-agent.service \
     "$SERVICE_FILE"
 
-echo "[6/7] Güvenli ilk kayıt kontrol ediliyor..."
+echo "[6/7] Klon imaj ve ajan kimliği kontrol ediliyor..."
 
-if [[ ! -f "$CONFIG_FILE" ]]; then
-    echo
-    echo "Bu tahta henüz kayıtlı değil."
-    echo "Panelden bu tahtaya özel tek kullanımlık kod üretin."
-    echo
+cd "$APP_DIR"
 
-    cd "$APP_DIR"
-    python3 -m agent.setup_agent
-else
-    echo "Mevcut ajan ayarları korunuyor."
-fi
+set +e
+python3 -m agent.setup_agent --prepare-install
+CHECK_STATUS=$?
+set -e
+
+case "$CHECK_STATUS" in
+    0)
+        echo "Mevcut kayıt bu tahtaya ait. Korunuyor."
+        ;;
+
+    1)
+        echo
+        echo "Yeni tahta veya farklı MAC adresi algılandı."
+        echo "Bu tahta için yeni kayıt yapılacak."
+        echo
+        python3 -m agent.setup_agent
+        ;;
+
+    *)
+        echo "HATA: Ajan kimliği kontrol edilemedi."
+        echo "Güvenlik nedeniyle kurulum durduruldu."
+        exit 1
+        ;;
+esac
 
 echo "[7/7] Ajan servisi etkinleştiriliyor..."
 
-cd "$APP_DIR"
 python3 -m compileall -q agent
 
 systemctl daemon-reload
