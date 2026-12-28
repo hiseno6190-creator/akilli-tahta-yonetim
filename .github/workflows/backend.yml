@@ -47,6 +47,10 @@ jobs:
         working-directory: backend
         run: pytest -v test_api.py
 
+      - name: Ağ keşif motoru testleri
+        working-directory: backend
+        run: pytest -v test_network_scanner.py
+
       - name: İşlem kuyruğu güvenlik testleri
         working-directory: backend
         run: pytest -v test_operations.py
