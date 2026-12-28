@@ -8,8 +8,11 @@ from agent.agent import poll_operations
 
 
 def make_response(payload):
+    """urllib.request.urlopen için doğru context manager yanıtı üret."""
     response = MagicMock()
     response.read.return_value = json.dumps(payload).encode("utf-8")
+    response.__enter__.return_value = response
+    response.__exit__.return_value = False
     return response
 
 
