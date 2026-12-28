@@ -676,7 +676,13 @@ useEffect(() => {
         </header>
 
         <section className="dashboard-content">
-                    {activePage === 'network' ? (
+                    {activePage === 'imaging' ? (
+  <ImagingPage
+    apiUrl={API_URL}
+    adminToken={activeAdminToken}
+    apiOnline={apiOnline}
+  />
+) : activePage === 'network' ? (
             <div className="table-card" style={{ padding: '24px' }}>
               <div className="section-heading">
                 <div>
