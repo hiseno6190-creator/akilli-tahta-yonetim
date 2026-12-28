@@ -87,6 +87,10 @@ class SetupAgentTests(unittest.TestCase):
                 config["interval_seconds"],
                 60,
             )
+            self.assertEqual(
+                config["device_id"],
+                "test-device-id",
+            )
 
     def test_does_not_overwrite_existing_config(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -192,7 +196,39 @@ class SetupAgentTests(unittest.TestCase):
 
             self.assertEqual(directory_mode, 0o700)
             self.assertEqual(file_mode, 0o600)
+   def test_different_device_id_removes_old_config(self):
+      with tempfile.TemporaryDirectory() as temp_dir:
+        path = Path(temp_dir) / "config.json"
+        path.write_text(
+            json.dumps({
+                "device_mac_address": "aa:bb:cc:dd:ee:01",
+                "device_id": "old-device-id",
+                "agent_token": "old-token",
+            }),
+            encoding="utf-8",
+        )
 
+        result = prepare_existing_config(temp_dir)
+
+        self.assertEqual(result, "removed_stale")
+        self.assertFalse(path.exists())
+
+
+   def test_legacy_config_without_device_id_is_preserved(self):
+      with tempfile.TemporaryDirectory() as temp_dir:
+        path = Path(temp_dir) / "config.json"
+        path.write_text(
+            json.dumps({
+                "device_mac_address": "aa:bb:cc:dd:ee:01",
+                "agent_token": "old-token",
+            }),
+            encoding="utf-8",
+        )
+
+        result = prepare_existing_config(temp_dir)
+
+        self.assertEqual(result, "matching")
+        self.assertTrue(path.exists())
 
 if __name__ == "__main__":
     unittest.main()
