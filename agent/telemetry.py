@@ -1,9 +1,10 @@
-
 import platform
 import shutil
 import subprocess
 from pathlib import Path
+
 from agent.boot_config import collect_boot_status
+
 
 def get_operating_system_name():
     """İşletim sisteminin kullanıcıya gösterilecek adını belirle."""
@@ -82,5 +83,22 @@ def collect():
                 subprocess.TimeoutExpired,
             ):
                 result["ahenk"] = "unknown"
-                result.update(collect_boot_status())
+
+    # WoL ve PXE bilgileri Ahenk kontrolünden bağımsız toplanır.
+    try:
+        result.update(collect_boot_status())
+    except Exception:
+        result.update({
+            "wol_supported": None,
+            "wol_enabled": None,
+            "wol_interface": None,
+            "wol_message": "WoL bilgisi alınamadı.",
+            "boot_mode": None,
+            "secure_boot": None,
+            "pxe_available": None,
+            "pxe_entries": [],
+            "pxe_bootnext": None,
+            "pxe_message": "PXE bilgisi alınamadı.",
+        })
+
     return result
