@@ -51,11 +51,10 @@ def validate_server_url(server_url):
 
 
 def prepare_existing_config(directory=None):
+def prepare_existing_config(directory=None):
     """
-    Kurulum öncesinde mevcut ayarın bu fiziksel MAC adresine
-    ait olup olmadığını kontrol et.
-
-    Eşleşmiyorsa eski ajan anahtarını kullanılamaz hâle getir.
+    Mevcut ayarın fiziksel MAC ve varsa cihaz UUID
+    kimliğiyle eşleşmesini kontrol et.
     """
     directory = Path(directory or get_config_directory())
     config_path = directory / "config.json"
@@ -81,20 +80,26 @@ def prepare_existing_config(directory=None):
     identity = get_device_identity()
 
     saved_mac = config.get("device_mac_address")
-    current_mac = identity["mac_address"]
+    saved_device_id = config.get("device_id")
 
-    if (
+    mac_matches = (
         isinstance(saved_mac, str)
-        and saved_mac.strip().lower() == current_mac.strip().lower()
-    ):
+        and saved_mac.strip().lower()
+        == identity["mac_address"].strip().lower()
+    )
+
+    # Eski sürüm ayarlarında device_id bulunmayabilir.
+    # Bunları load_config aşamasında yükselteceğiz.
+    device_id_matches = (
+        saved_device_id is None
+        or saved_device_id == identity["device_id"]
+    )
+
+    if mac_matches and device_id_matches:
         return "matching"
 
-    # Eski ayar başka bir tahtaya ait.
-    # İçindeki ajan anahtarı bu tahtada kullanılmamalı.
     config_path.unlink()
-
     return "removed_stale"
-
 
 def request_enrollment(server_url, enrollment_code):
     identity = get_device_identity()
