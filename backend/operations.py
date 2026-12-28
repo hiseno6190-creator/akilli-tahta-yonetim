@@ -36,7 +36,13 @@ Base.metadata.create_all(bind=engine)
 
 class Order(BaseModel):
     devices: list[int] = Field(min_length=1, max_length=200)
-    action: Literal["wake", "shutdown", "restart"]
+    action: Literal[
+    "wake",
+    "shutdown",
+    "restart",
+    "configure_wol",
+    "prepare_pxe",
+    ]
     due: datetime | None = None
 
 
@@ -81,7 +87,12 @@ def enqueue(order: Order, db: Session = Depends(get_db)):
 
     # Kapatma ve yeniden başlatma yalnızca
     # doğrulanmış, çevrimiçi Pardus tahtalarında yapılabilir.
-    if order.action in ("shutdown", "restart"):
+    if order.action in (
+    "shutdown",
+    "restart",
+    "configure_wol",
+    "prepare_pxe",
+):
 
         unverified_devices = [
             device
