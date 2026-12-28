@@ -1,3 +1,4 @@
+
 [Unit]
 Description=Akilli Tahta Yonetim Ajani
 After=network-online.target
@@ -26,6 +27,7 @@ StateDirectoryMode=0700
 
 NoNewPrivileges=true
 ProtectSystem=full
+ReadWritePaths=/etc/akilli-tahta-agent /etc/systemd/system
 ProtectHome=true
 PrivateTmp=true
 
