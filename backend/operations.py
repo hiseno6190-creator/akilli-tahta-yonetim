@@ -1,4 +1,3 @@
-
 """Authenticated, persistent power and boot-operation queue."""
 
 from datetime import datetime, timedelta, timezone
@@ -9,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import Column, Integer, String, DateTime, inspect
+from sqlalchemy import Column, Integer, String, DateTime, inspect, text
 from sqlalchemy.orm import Session
 
 from databases import Base, engine, get_db
@@ -38,7 +37,6 @@ Base.metadata.create_all(bind=engine)
 
 
 def migrate_operation_columns():
-    """Mevcut veritabanlarını yeni işlem alanlarına yükselt."""
     columns = {
         column["name"]
         for column in inspect(engine).get_columns("operations")
@@ -54,7 +52,7 @@ def migrate_operation_columns():
         for name, sql_type in additions.items():
             if name not in columns:
                 connection.execute(
-                    __import__("sqlalchemy").text(
+                    text(
                         f"ALTER TABLE operations ADD COLUMN {name} {sql_type}"
                     )
                 )
@@ -77,7 +75,6 @@ class Order(BaseModel):
 
 
 def send_wake_packet(mac_address: str):
-    """Geçerli MAC adresine Wake-on-LAN paketi gönder."""
     if not re.fullmatch(
         r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}",
         mac_address or "",
@@ -87,15 +84,8 @@ def send_wake_packet(mac_address: str):
     mac_bytes = bytes.fromhex(mac_address.replace(":", ""))
     packet = b"\xff" * 6 + mac_bytes * 16
 
-    with socket.socket(
-        socket.AF_INET,
-        socket.SOCK_DGRAM,
-    ) as sock:
-        sock.setsockopt(
-            socket.SOL_SOCKET,
-            socket.SO_BROADCAST,
-            1,
-        )
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.sendto(packet, ("255.255.255.255", 9))
 
 
@@ -303,7 +293,6 @@ def claim(
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     stale_before = now - timedelta(minutes=5)
 
-    # Cevapsız kalan eski komutları başarısız olarak kapat.
     (
         db.query(Operation)
         .filter(
@@ -408,3 +397,9 @@ def result(
     db.commit()
 
     return {"ok": True}
+
+
+# ISO yükleme ve yönetim uçlarını ana işlem yönlendiricisine bağla.
+from imaging import router as imaging_router
+
+router.include_router(imaging_router)
