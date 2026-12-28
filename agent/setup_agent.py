@@ -1,4 +1,5 @@
 
+import argparse
 import getpass
 import json
 import os
@@ -47,6 +48,52 @@ def validate_server_url(server_url):
         raise ValueError("Ağ üzerinden bağlantıda HTTPS kullanılmalıdır.")
 
     return server_url.rstrip("/")
+
+
+def prepare_existing_config(directory=None):
+    """
+    Kurulum öncesinde mevcut ayarın bu fiziksel MAC adresine
+    ait olup olmadığını kontrol et.
+
+    Eşleşmiyorsa eski ajan anahtarını kullanılamaz hâle getir.
+    """
+    directory = Path(directory or get_config_directory())
+    config_path = directory / "config.json"
+
+    if not config_path.is_file():
+        return "missing"
+
+    try:
+        with config_path.open("r", encoding="utf-8") as file:
+            config = json.load(file)
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(
+            "Mevcut ajan ayarı okunamadı. "
+            "Güvenlik nedeniyle otomatik silinmedi."
+        ) from error
+
+    if not isinstance(config, dict):
+        raise RuntimeError(
+            "Mevcut ajan ayarı geçersiz. "
+            "Güvenlik nedeniyle otomatik silinmedi."
+        )
+
+    identity = get_device_identity()
+
+    saved_mac = config.get("device_mac_address")
+    current_mac = identity["mac_address"]
+
+    if (
+        isinstance(saved_mac, str)
+        and saved_mac.strip().lower() == current_mac.strip().lower()
+    ):
+        return "matching"
+
+    # Eski ayar başka bir tahtaya ait.
+    # İçindeki ajan anahtarı bu tahtada kullanılmamalı.
+    config_path.unlink()
+
+    return "removed_stale"
 
 
 def request_enrollment(server_url, enrollment_code):
@@ -105,6 +152,9 @@ def create_config(directory, server_url, token, interval=60):
 
     directory.mkdir(parents=True, exist_ok=True)
 
+    if os.name != "nt":
+        os.chmod(directory, 0o700)
+
     config_path = directory / "config.json"
 
     config = {
@@ -114,13 +164,23 @@ def create_config(directory, server_url, token, interval=60):
         "device_mac_address": identity["mac_address"],
     }
 
-    # Mevcut ayar dosyasını yanlışlıkla ezme.
-    with config_path.open("x", encoding="utf-8") as file:
-        json.dump(config, file, indent=2)
-        file.write("\n")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    file_mode = 0o600 if os.name != "nt" else 0o666
+
+    descriptor = os.open(config_path, flags, file_mode)
+
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            json.dump(config, file, indent=2)
+            file.write("\n")
+    except Exception:
+        try:
+            config_path.unlink()
+        except OSError:
+            pass
+        raise
 
     if os.name != "nt":
-        os.chmod(directory, 0o700)
         os.chmod(config_path, 0o600)
 
     return config_path
@@ -148,16 +208,46 @@ def secure_windows_permissions(directory):
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Akıllı Tahta Güvenli Ajan Kaydı"
+    )
+
+    parser.add_argument(
+        "--prepare-install",
+        action="store_true",
+        help="Mevcut ayarın bu tahtaya ait olduğunu kontrol et.",
+    )
+
+    args = parser.parse_args()
+
+    if args.prepare_install:
+        try:
+            result = prepare_existing_config()
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"Güvenlik kontrolü başarısız: {error}")
+            return 2
+
+        if result == "matching":
+            print("Mevcut ajan ayarı bu MAC adresiyle eşleşiyor.")
+            return 0
+
+        if result == "removed_stale":
+            print("Eski tahtaya ait ajan ayarı silindi.")
+        else:
+            print("Bu tahta için henüz ajan ayarı bulunmuyor.")
+
+        return 1
+
     print("Akıllı Tahta Güvenli Ajan Kaydı")
     print("--------------------------------")
 
     if os.name != "nt" and os.geteuid() != 0:
         print("Pardus kaydı yönetici yetkisi gerektirir.")
-        sys.exit(1)
+        return 1
 
     if os.name == "nt" and platform.system() != "Windows":
         print("Windows işletim sistemi doğrulanamadı.")
-        sys.exit(1)
+        return 1
 
     server_url = input("Yönetim sunucusu adresi: ").strip()
     enrollment_code = getpass.getpass(
@@ -188,13 +278,15 @@ def main():
         subprocess.CalledProcessError,
     ) as error:
         print(f"Kayıt başarısız: {error}")
-        sys.exit(1)
+        return 1
 
     print()
     print("GÜVENLİ AJAN KAYDI BAŞARILI")
     print(f"Ayar dosyası: {config_path}")
     print("Tahtaya özel ajan anahtarı güvenli şekilde kaydedildi.")
 
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
