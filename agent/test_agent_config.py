@@ -1,4 +1,3 @@
-
 import json
 import tempfile
 import unittest
@@ -9,55 +8,6 @@ from agent.agent import load_config
 
 
 class AgentConfigTests(unittest.TestCase):
-    @patch(
-    "agent.agent.get_device_identity",
-    return_value={
-        "device_id": "test-device",
-        "mac_address": "aa:bb:cc:dd:ee:01",
-    },
-)
-def test_rejects_different_device_id(self, mock_identity):
-    with tempfile.TemporaryDirectory() as directory:
-        path = self.create_config(
-            directory,
-            "aa:bb:cc:dd:ee:01",
-        )
-
-        data = json.loads(path.read_text(encoding="utf-8"))
-        data["device_id"] = "another-device"
-        path.write_text(json.dumps(data), encoding="utf-8")
-
-        with self.assertRaisesRegex(
-            ValueError,
-            "UUID kimliği eşleşmedi",
-        ):
-            load_config(path)
-
-
-@patch(
-    "agent.agent.get_device_identity",
-    return_value={
-        "device_id": "test-device",
-        "mac_address": "aa:bb:cc:dd:ee:01",
-    },
-)
-def test_migrates_legacy_config(self, mock_identity):
-    with tempfile.TemporaryDirectory() as directory:
-        path = self.create_config(
-            directory,
-            "aa:bb:cc:dd:ee:01",
-        )
-
-        data = json.loads(path.read_text(encoding="utf-8"))
-        data.pop("device_id", None)
-        path.write_text(json.dumps(data), encoding="utf-8")
-
-        config = load_config(path)
-
-        self.assertEqual(config["device_id"], "test-device")
-
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(saved["device_id"], "test-device")
 
     def create_config(self, directory, mac_address=None):
         config = {
@@ -77,6 +27,61 @@ def test_migrates_legacy_config(self, mock_identity):
         )
 
         return path
+
+    @patch(
+        "agent.agent.get_device_identity",
+        return_value={
+            "device_id": "test-device",
+            "mac_address": "aa:bb:cc:dd:ee:01",
+        },
+    )
+    def test_rejects_different_device_id(self, mock_identity):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.create_config(
+                directory,
+                "aa:bb:cc:dd:ee:01",
+            )
+
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["device_id"] = "another-device"
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+            with self.assertRaisesRegex(
+                ValueError,
+                "UUID kimliği eşleşmedi",
+            ):
+                load_config(path)
+
+    @patch(
+        "agent.agent.get_device_identity",
+        return_value={
+            "device_id": "test-device",
+            "mac_address": "aa:bb:cc:dd:ee:01",
+        },
+    )
+    def test_migrates_legacy_config(self, mock_identity):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.create_config(
+                directory,
+                "aa:bb:cc:dd:ee:01",
+            )
+
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data.pop("device_id", None)
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+            config = load_config(path)
+
+            self.assertEqual(
+                config["device_id"],
+                "test-device",
+            )
+
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                saved["device_id"],
+                "test-device",
+            )
 
     @patch(
         "agent.agent.get_device_identity",
