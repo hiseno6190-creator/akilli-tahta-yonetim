@@ -1,3 +1,4 @@
+
 import argparse
 import json
 import logging
@@ -16,7 +17,7 @@ from agent.setup_agent import validate_server_url
 from agent.telemetry import collect, get_operating_system_name
 
 
-AGENT_VERSION = "1.5.0"
+AGENT_VERSION = "1.5.1"
 DEFAULT_INTERVAL = 60
 REQUEST_TIMEOUT = 15
 MAX_RETRY_INTERVAL = 300
@@ -47,7 +48,6 @@ def load_config(config_path):
         raise ValueError("Ayar dosyasının içeriği geçersiz.")
 
     identity = get_device_identity()
-
     saved_mac = config.get("device_mac_address")
 
     if (
@@ -56,7 +56,7 @@ def load_config(config_path):
         != identity["mac_address"].strip().lower()
     ):
         raise ValueError(
-            "Ajan ayarları bu tahtaya ait değil. MAC eşleşmedi."
+            "Ajan ayarları bu tahtaya ait değil. MAC adresi eşleşmedi."
         )
 
     saved_device_id = config.get("device_id")
@@ -65,7 +65,7 @@ def load_config(config_path):
     if saved_device_id is not None:
         if saved_device_id != current_device_id:
             raise ValueError(
-                "Ajan ayarları bu tahtaya ait değil. UUID eşleşmedi."
+                "Ajan ayarları bu tahtaya ait değil. UUID kimliği eşleşmedi."
             )
     else:
         config["device_id"] = current_device_id
@@ -281,11 +281,13 @@ def poll_operations(server_url, token, device_id):
 
     if command is None:
         post(result_url + "failed")
-        logging.warning("Desteklenmeyen komut reddedildi: %s", action)
+        logging.warning(
+            "Desteklenmeyen komut reddedildi: %s",
+            action,
+        )
         return
 
     try:
-        # Önce sunucuya komutun kabul edildiğini bildir.
         post(result_url + "accepted")
 
         subprocess.Popen(
