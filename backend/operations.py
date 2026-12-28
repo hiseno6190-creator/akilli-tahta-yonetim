@@ -1,15 +1,15 @@
 
-"""Authenticated, persistent power-operation queue."""
+"""Authenticated, persistent power and boot-operation queue."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import os
 import re
 import socket
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Header
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import Column, Integer, String, DateTime
+from sqlalchemy import Column, Integer, String, DateTime, inspect
 from sqlalchemy.orm import Session
 
 from databases import Base, engine, get_db
@@ -26,32 +26,61 @@ class Operation(Base):
 
     id = Column(Integer, primary_key=True)
     device = Column(Integer, nullable=False)
-    action = Column(String(20), nullable=False)
-    state = Column(String(20), default="pending")
+    action = Column(String(30), nullable=False)
+    state = Column(String(20), default="pending", nullable=False)
     due = Column(DateTime, nullable=False)
+    result_message = Column(String(500), nullable=True)
+    claimed_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
 
 
 Base.metadata.create_all(bind=engine)
 
 
+def migrate_operation_columns():
+    """Mevcut veritabanlarını yeni işlem alanlarına yükselt."""
+    columns = {
+        column["name"]
+        for column in inspect(engine).get_columns("operations")
+    }
+
+    additions = {
+        "result_message": "VARCHAR(500)",
+        "claimed_at": "DATETIME",
+        "completed_at": "DATETIME",
+    }
+
+    with engine.begin() as connection:
+        for name, sql_type in additions.items():
+            if name not in columns:
+                connection.execute(
+                    __import__("sqlalchemy").text(
+                        f"ALTER TABLE operations ADD COLUMN {name} {sql_type}"
+                    )
+                )
+
+
+migrate_operation_columns()
+
+
 class Order(BaseModel):
     devices: list[int] = Field(min_length=1, max_length=200)
     action: Literal[
-    "wake",
-    "shutdown",
-    "restart",
-    "configure_wol",
-    "prepare_pxe",
+        "wake",
+        "shutdown",
+        "restart",
+        "configure_wol",
+        "prepare_pxe",
+        "restart_pxe",
     ]
     due: datetime | None = None
 
 
 def send_wake_packet(mac_address: str):
     """Geçerli MAC adresine Wake-on-LAN paketi gönder."""
-
     if not re.fullmatch(
         r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}",
-        mac_address,
+        mac_address or "",
     ):
         raise ValueError("Geçersiz MAC adresi.")
 
@@ -70,30 +99,41 @@ def send_wake_packet(mac_address: str):
         sock.sendto(packet, ("255.255.255.255", 9))
 
 
+def iso_utc(value):
+    if value is None:
+        return None
+
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+
+    return value.astimezone(timezone.utc).isoformat()
+
+
 @router.post(
     "/operations",
     dependencies=[Depends(verify_admin_token)],
 )
 def enqueue(order: Order, db: Session = Depends(get_db)):
+    device_ids = sorted(set(order.devices))
 
     devices = (
         db.query(Device)
-        .filter(Device.id.in_(set(order.devices)))
+        .filter(Device.id.in_(device_ids))
         .all()
     )
 
-    if len(devices) != len(set(order.devices)):
-        raise HTTPException(404, "Tahta bulunamadı")
+    if len(devices) != len(device_ids):
+        raise HTTPException(404, "Tahta bulunamadı.")
 
-    # Kapatma ve yeniden başlatma yalnızca
-    # doğrulanmış, çevrimiçi Pardus tahtalarında yapılabilir.
-    if order.action in (
-    "shutdown",
-    "restart",
-    "configure_wol",
-    "prepare_pxe",
-):
+    protected_actions = {
+        "shutdown",
+        "restart",
+        "configure_wol",
+        "prepare_pxe",
+        "restart_pxe",
+    }
 
+    if order.action in protected_actions:
         unverified_devices = [
             device
             for device in devices
@@ -116,53 +156,73 @@ def enqueue(order: Order, db: Session = Depends(get_db)):
                 ),
             )
 
-    # Wake-on-LAN yalnızca sunucuda açıkça etkinleştirilirse çalışır.
     if (
         order.action == "wake"
         and os.getenv("AKILLI_TAHTA_WOL_ENABLED") != "1"
     ):
         raise HTTPException(
-            403,
-            "Wake-on-LAN güvenlik nedeniyle kapalı. "
-            "Sunucu ayarından açıkça etkinleştirilmelidir.",
+            status_code=403,
+            detail=(
+                "Wake-on-LAN güvenlik nedeniyle kapalı. "
+                "Sunucu ayarından açıkça etkinleştirilmelidir."
+            ),
         )
 
     if order.action == "wake" and order.due is not None:
         raise HTTPException(
-            400,
-            "Zamanlanmış açma henüz desteklenmiyor",
+            status_code=400,
+            detail="Zamanlanmış açma henüz desteklenmiyor.",
         )
 
     due = order.due or datetime.now(timezone.utc)
 
     if due.tzinfo is None:
-        raise HTTPException(400, "Saat dilimi gerekli")
+        raise HTTPException(
+            status_code=400,
+            detail="Saat dilimi gerekli.",
+        )
+
+    due_utc = due.astimezone(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    operation_ids = []
 
     for device in devices:
-
         state = "pending"
+        message = None
+        completed_at = None
 
         if order.action == "wake":
             try:
                 send_wake_packet(device.mac_address)
                 state = "sent"
-            except (OSError, ValueError):
+                message = "Wake-on-LAN paketi gönderildi."
+            except (OSError, ValueError) as error:
                 state = "failed"
+                message = str(error)[:500]
 
-        db.add(
-            Operation(
-                device=device.id,
-                action=order.action,
-                state=state,
-                due=due.astimezone(timezone.utc).replace(
-                    tzinfo=None
-                ),
-            )
+            completed_at = now
+
+        operation = Operation(
+            device=device.id,
+            action=order.action,
+            state=state,
+            due=due_utc,
+            result_message=message,
+            completed_at=completed_at,
         )
+
+        db.add(operation)
+        db.flush()
+        operation_ids.append(operation.id)
 
     db.commit()
 
-    return {"message": "İşlemler kaydedildi"}
+    return {
+        "message": "İşlemler kaydedildi.",
+        "count": len(operation_ids),
+        "operation_ids": operation_ids,
+    }
 
 
 @router.get(
@@ -170,25 +230,36 @@ def enqueue(order: Order, db: Session = Depends(get_db)):
     dependencies=[Depends(verify_admin_token)],
 )
 def history(db: Session = Depends(get_db)):
+    rows = (
+        db.query(Operation, Device)
+        .outerjoin(Device, Device.id == Operation.device)
+        .order_by(Operation.id.desc())
+        .limit(200)
+        .all()
+    )
 
     return [
         {
             "id": operation.id,
             "device": operation.device,
+            "board_name": (
+                device.board_name if device else "Silinmiş tahta"
+            ),
+            "mac_address": (
+                device.mac_address if device else None
+            ),
             "action": operation.action,
             "state": operation.state,
-            "due": operation.due.isoformat() + "Z",
+            "due": iso_utc(operation.due),
+            "claimed_at": iso_utc(operation.claimed_at),
+            "completed_at": iso_utc(operation.completed_at),
+            "result_message": operation.result_message,
         }
-        for operation in (
-            db.query(Operation)
-            .order_by(Operation.id.desc())
-            .limit(100)
-        )
+        for operation, device in rows
     ]
 
 
 def authenticate(device_id, token, db):
-
     device = (
         db.query(Device)
         .filter_by(device_id=device_id)
@@ -204,12 +275,18 @@ def authenticate(device_id, token, db):
             device.agent_token_hash,
         )
     ):
-        raise HTTPException(401, "Geçersiz cihaz kimliği")
+        raise HTTPException(
+            status_code=401,
+            detail="Geçersiz cihaz kimliği veya ajan anahtarı.",
+        )
 
     if not is_verified_pardus_device(device):
         raise HTTPException(
-            403,
-            "Bu cihaz doğrulanmış ve çevrimiçi bir Pardus tahtası değil.",
+            status_code=403,
+            detail=(
+                "Bu cihaz doğrulanmış ve çevrimiçi "
+                "bir Pardus tahtası değil."
+            ),
         )
 
     return device
@@ -221,10 +298,31 @@ def claim(
     x_agent_token: str | None = Header(None),
     db: Session = Depends(get_db),
 ):
-
     device = authenticate(device_id, x_agent_token, db)
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+    stale_before = now - timedelta(minutes=5)
+
+    # Cevapsız kalan eski komutları başarısız olarak kapat.
+    (
+        db.query(Operation)
+        .filter(
+            Operation.device == device.id,
+            Operation.state == "claimed",
+            Operation.claimed_at.isnot(None),
+            Operation.claimed_at < stale_before,
+        )
+        .update(
+            {
+                "state": "failed",
+                "result_message": (
+                    "Ajan beş dakika içinde işlem sonucu bildirmedi."
+                ),
+                "completed_at": now,
+            },
+            synchronize_session=False,
+        )
+    )
 
     operation = (
         db.query(Operation)
@@ -237,27 +335,37 @@ def claim(
         .first()
     )
 
-    if not operation:
+    if operation is None:
+        db.commit()
         return None
+
+    operation_id = operation.id
+    action = operation.action
 
     count = (
         db.query(Operation)
         .filter_by(
-            id=operation.id,
+            id=operation_id,
             state="pending",
         )
-        .update({"state": "claimed"})
+        .update(
+            {
+                "state": "claimed",
+                "claimed_at": now,
+            },
+            synchronize_session=False,
+        )
     )
 
     db.commit()
 
-    if count:
-        return {
-            "id": operation.id,
-            "action": operation.action,
-        }
+    if count != 1:
+        return None
 
-    return None
+    return {
+        "id": operation_id,
+        "action": action,
+    }
 
 
 @router.post(
@@ -267,25 +375,36 @@ def result(
     device_id: str,
     operation_id: int,
     state: Literal["accepted", "failed"],
+    message: str | None = Query(default=None, max_length=500),
     x_agent_token: str | None = Header(None),
     db: Session = Depends(get_db),
 ):
-
     device = authenticate(device_id, x_agent_token, db)
 
-    count = (
+    operation = (
         db.query(Operation)
         .filter_by(
             id=operation_id,
             device=device.id,
             state="claimed",
         )
-        .update({"state": state})
+        .first()
+    )
+
+    if operation is None:
+        raise HTTPException(
+            status_code=404,
+            detail="İşlem bulunamadı veya daha önce sonuçlandırıldı.",
+        )
+
+    operation.state = state
+    operation.result_message = (
+        message.strip()[:500] if message else None
+    )
+    operation.completed_at = (
+        datetime.now(timezone.utc).replace(tzinfo=None)
     )
 
     db.commit()
-
-    if not count:
-        raise HTTPException(404, "İşlem bulunamadı")
 
     return {"ok": True}
