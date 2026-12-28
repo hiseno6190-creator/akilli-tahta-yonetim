@@ -3,7 +3,7 @@ import platform
 import shutil
 import subprocess
 from pathlib import Path
-
+from agent.boot_config import collect_boot_status
 
 def get_operating_system_name():
     """İşletim sisteminin kullanıcıya gösterilecek adını belirle."""
@@ -82,5 +82,5 @@ def collect():
                 subprocess.TimeoutExpired,
             ):
                 result["ahenk"] = "unknown"
-
+                result.update(collect_boot_status())
     return result
