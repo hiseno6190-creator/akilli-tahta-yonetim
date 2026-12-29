@@ -4,19 +4,13 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import (
-    Column,
-    DateTime,
-    Integer,
-    String,
-    inspect,
-    text,
-)
+from sqlalchemy import Column, DateTime, Integer, String
 
 from databases import Base, engine
 
 
 BOOT_TICKET_TTL_SECONDS = 120
+TICKET_RETENTION_DAYS = 30
 
 
 class PxeBootTicket(Base):
@@ -24,13 +18,10 @@ class PxeBootTicket(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     token_hash = Column(String(64), unique=True, nullable=False, index=True)
-
     device_id = Column(Integer, nullable=False, index=True)
     mac_address = Column(String(17), nullable=False, index=True)
-
     deployment_id = Column(String(36), nullable=False, index=True)
     image_id = Column(String(36), nullable=False, index=True)
-
     created_at = Column(DateTime, nullable=False)
     expires_at = Column(DateTime, nullable=False)
     consumed_at = Column(DateTime, nullable=True)
@@ -47,17 +38,18 @@ def hash_ticket(token):
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def issue_boot_ticket(
-    db,
-    device,
-    mac_address,
-    deployment,
-    image,
-):
-    """Önceki kullanılmamış biletleri geçersiz kılıp yeni bilet üretir."""
-
+def issue_boot_ticket(db, device, mac_address, deployment, image):
     now = ticket_now()
 
+    # Eski kayıtları kontrollü biçimde temizle.
+    retention_limit = now - timedelta(days=TICKET_RETENTION_DAYS)
+
+    db.query(PxeBootTicket).filter(
+        (PxeBootTicket.expires_at < retention_limit)
+        | (PxeBootTicket.consumed_at < retention_limit)
+    ).delete(synchronize_session=False)
+
+    # Aynı tahta ve dağıtım için önceki kullanılmamış biletleri iptal et.
     db.query(PxeBootTicket).filter(
         PxeBootTicket.device_id == device.id,
         PxeBootTicket.deployment_id == deployment.deployment_id,
@@ -89,8 +81,6 @@ def issue_boot_ticket(
 
 
 def consume_boot_ticket(db, token, requested_mac):
-    """Bileti MAC adresine bağlayarak atomik biçimde tek sefer tüketir."""
-
     if not isinstance(token, str) or not token:
         return None
 
@@ -112,6 +102,8 @@ def consume_boot_ticket(db, token, requested_mac):
     if ticket.expires_at <= now:
         return None
 
+    # Tek kullanımlık tüketim: koşullu UPDATE aynı bileti
+    # eşzamanlı isteklerden yalnızca birinin almasını sağlar.
     updated = (
         db.query(PxeBootTicket)
         .filter(
