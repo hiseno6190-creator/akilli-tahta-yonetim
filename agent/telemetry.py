@@ -1,3 +1,4 @@
+
 import platform
 import shutil
 import subprocess
@@ -7,27 +8,25 @@ from agent.boot_config import collect_boot_status
 
 
 def get_operating_system_name():
-    """İşletim sisteminin kullanıcıya gösterilecek adını belirle."""
-    system = platform.system()
-
-    if system != "Linux":
-        return system
+    """Yalnızca Pardus işletim sistemini desteklenen sistem olarak tanı."""
+    if platform.system() != "Linux":
+        return "Desteklenmiyor"
 
     try:
         release = platform.freedesktop_os_release()
     except (OSError, AttributeError):
-        return "Linux"
+        return "Desteklenmiyor"
 
-    identity = " ".join([
-        release.get("ID", ""),
-        release.get("ID_LIKE", ""),
-        release.get("PRETTY_NAME", ""),
-    ]).lower()
+    # ID alanı tam olarak pardus olmalı.
+    # ID_LIKE veya PRETTY_NAME üzerinden tahmin yapılmaz.
+    operating_system_id = (
+        release.get("ID", "").strip().lower()
+    )
 
-    if "pardus" in identity:
+    if operating_system_id == "pardus":
         return "Pardus"
 
-    return release.get("PRETTY_NAME") or "Linux"
+    return "Desteklenmiyor"
 
 
 def collect():
