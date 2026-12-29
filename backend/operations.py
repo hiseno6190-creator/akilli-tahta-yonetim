@@ -403,3 +403,6 @@ def result(
 from imaging import router as imaging_router
 
 router.include_router(imaging_router)
+from pxe_api import router as pxe_router
+
+router.include_router(pxe_router)
