@@ -10,7 +10,6 @@ on:
       - "agent/**"
       - "packaging/**"
       - "package.json"
-      - "package-lock.json"
       - "index.html"
       - "vite.config.ts"
       - ".github/workflows/windows-exe.yml"
@@ -32,11 +31,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: "npm"
 
       - name: Web panelini derle
         run: |
-          npm ci
+          npm install --no-package-lock
           npm run build
 
       - name: Python paketlerini kur
