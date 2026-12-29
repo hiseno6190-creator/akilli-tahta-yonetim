@@ -10,8 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 from databases import Base, get_db
 from main import app
-from models import Device
-from imaging import ISOImage, ImageDeployment
+from imaging import ISOImage
 
 
 ADMIN_TOKEN = "test-admin-token"
@@ -56,6 +55,30 @@ def client(monkeypatch):
     Base.metadata.drop_all(bind=TEST_ENGINE)
 
 
+def create_iso(tmp_path=None, monkeypatch=None):
+    import imaging
+
+    if tmp_path is not None:
+        monkeypatch.setattr(imaging, "ISO_DIR", tmp_path)
+        (tmp_path / "test.iso").write_bytes(b"test ISO content")
+
+    image_id = str(uuid.uuid4())
+
+    with TestingSessionLocal() as db:
+        image = ISOImage(
+            image_id=image_id,
+            filename="test.iso",
+            stored_filename="test.iso",
+            size_bytes=1024,
+            sha256="a" * 64,
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        )
+        db.add(image)
+        db.commit()
+
+    return image_id
+
+
 def create_board(client, mac, operating_system="Pardus"):
     response = client.post(
         "/devices",
@@ -91,24 +114,6 @@ def create_board(client, mac, operating_system="Pardus"):
     return board_id, device_uuid, token
 
 
-def create_iso():
-    image_id = str(uuid.uuid4())
-
-    with TestingSessionLocal() as db:
-        image = ISOImage(
-            image_id=image_id,
-            filename="test.iso",
-            stored_filename="test.iso",
-            size_bytes=1024,
-            sha256="a" * 64,
-            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        )
-        db.add(image)
-        db.commit()
-
-    return image_id
-
-
 def test_deployment_requires_admin(client):
     image_id = create_iso()
 
@@ -121,8 +126,12 @@ def test_deployment_requires_admin(client):
     assert response.status_code == 401
 
 
-def test_deployment_rejects_unverified_board(client):
-    image_id = create_iso()
+def test_deployment_rejects_unverified_board(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    image_id = create_iso(tmp_path, monkeypatch)
 
     created = client.post(
         "/devices",
@@ -131,6 +140,7 @@ def test_deployment_rejects_unverified_board(client):
             "board_name": "Doğrulanmamış Tahta",
         },
     )
+    assert created.status_code == 201
 
     response = client.post(
         "/imaging/deployments",
@@ -143,13 +153,12 @@ def test_deployment_rejects_unverified_board(client):
     assert response.status_code == 403
 
 
-def test_deployment_authorizes_verified_board(client, monkeypatch):
-    image_id = create_iso()
-
-    monkeypatch.setattr(
-        "imaging.ISO_DIR",
-        __import__("pathlib").Path("/tmp"),
-    )
+def test_deployment_authorizes_verified_board(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    image_id = create_iso(tmp_path, monkeypatch)
 
     board_id, _, _ = create_board(
         client,
@@ -164,18 +173,17 @@ def test_deployment_authorizes_verified_board(client, monkeypatch):
         },
     )
 
-    # ISO dosyası fiziksel olarak bulunmadığından işlem başlamaz.
-    assert response.status_code == 410
+    assert response.status_code == 200
+    assert response.json()["count"] == 1
+    assert response.json()["deployments"][0]["state"] == "authorized"
 
 
-def test_deployment_blocks_duplicate_active_board(client, tmp_path, monkeypatch):
-    image_id = create_iso()
-
-    from pathlib import Path
-    import imaging
-
-    monkeypatch.setattr(imaging, "ISO_DIR", tmp_path)
-    (tmp_path / "test.iso").write_bytes(b"test")
+def test_deployment_blocks_duplicate_active_board(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    image_id = create_iso(tmp_path, monkeypatch)
 
     board_id, _, _ = create_board(
         client,
@@ -197,12 +205,12 @@ def test_deployment_blocks_duplicate_active_board(client, tmp_path, monkeypatch)
     assert second.status_code == 409
 
 
-def test_deployment_cancel_only_before_boot(client, tmp_path, monkeypatch):
-    import imaging
-
-    image_id = create_iso()
-    monkeypatch.setattr(imaging, "ISO_DIR", tmp_path)
-    (tmp_path / "test.iso").write_bytes(b"test")
+def test_deployment_cancel_only_before_boot(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    image_id = create_iso(tmp_path, monkeypatch)
 
     board_id, _, _ = create_board(
         client,
@@ -224,12 +232,12 @@ def test_deployment_cancel_only_before_boot(client, tmp_path, monkeypatch):
     assert cancelled.json()["deployment"]["state"] == "cancelled"
 
 
-def test_agent_status_requires_correct_board_token(client, tmp_path, monkeypatch):
-    import imaging
-
-    image_id = create_iso()
-    monkeypatch.setattr(imaging, "ISO_DIR", tmp_path)
-    (tmp_path / "test.iso").write_bytes(b"test")
+def test_agent_status_requires_correct_board_token(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    image_id = create_iso(tmp_path, monkeypatch)
 
     board_id, device_uuid, token = create_board(
         client,
@@ -261,12 +269,12 @@ def test_agent_status_requires_correct_board_token(client, tmp_path, monkeypatch
     assert accepted.json()["deployment"]["state"] == "booting"
 
 
-def test_agent_status_rejects_invalid_transition(client, tmp_path, monkeypatch):
-    import imaging
-
-    image_id = create_iso()
-    monkeypatch.setattr(imaging, "ISO_DIR", tmp_path)
-    (tmp_path / "test.iso").write_bytes(b"test")
+def test_agent_status_rejects_invalid_transition(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    image_id = create_iso(tmp_path, monkeypatch)
 
     board_id, device_uuid, token = create_board(
         client,
