@@ -1,3 +1,4 @@
+
 import json
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ class AgentConfigTests(unittest.TestCase):
 
     def create_config(self, directory, mac_address=None):
         config = {
-            "server_url": "https://example.com",
+            "server_url": "http://127.0.0.1:8000",
             "agent_token": "test-token",
             "interval_seconds": 60,
         }
