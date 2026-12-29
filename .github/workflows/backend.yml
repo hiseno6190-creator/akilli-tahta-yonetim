@@ -34,6 +34,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
+      - name: Pardus kurulum betiği sözdizimi kontrolü
+        run: |
+          bash -n packaging/install-pardus.sh
+
       - name: Python kodlarını kontrol et
         run: |
           python -m compileall backend agent
