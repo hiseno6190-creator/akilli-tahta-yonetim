@@ -1,5 +1,4 @@
-
-"""Windows ProxyDHCP hizmeti için güvenli PXE yetkilendirme API'si."""
+"""Windows ProxyDHCP hizmeti için güvenli PXE API'si."""
 
 import os
 import secrets
@@ -13,6 +12,11 @@ from databases import get_db
 from models import Device
 from device_policy import is_verified_pardus_device
 from pxe_policy import evaluate_pxe_authorization, normalize_mac
+from pxe_boot_tickets import (
+    BOOT_TICKET_TTL_SECONDS,
+    consume_boot_ticket,
+    issue_boot_ticket,
+)
 
 
 router = APIRouter(tags=["PXE"])
@@ -20,6 +24,11 @@ router = APIRouter(tags=["PXE"])
 
 class PxeAuthorizationRequest(BaseModel):
     mac_address: str = Field(min_length=12, max_length=17)
+
+
+class PxeRedeemRequest(BaseModel):
+    mac_address: str = Field(min_length=12, max_length=17)
+    boot_ticket: str = Field(min_length=20, max_length=128)
 
 
 def verify_pxe_service(
@@ -51,21 +60,11 @@ def verify_pxe_service(
     return True
 
 
-@router.post(
-    "/pxe/authorize",
-    dependencies=[Depends(verify_pxe_service)],
-)
-def authorize_pxe(
-    request: PxeAuthorizationRequest,
-    db: Session = Depends(get_db),
-):
-    mac = normalize_mac(request.mac_address)
+def get_authorized_resources(db, mac):
+    """MAC için geçerli tahta, dağıtım ve ISO kaydını doğrular."""
 
     if mac is None:
-        return {
-            "authorized": False,
-            "reason": "invalid_mac",
-        }
+        return None, None, None, "invalid_mac"
 
     device = (
         db.query(Device)
@@ -74,24 +73,17 @@ def authorize_pxe(
     )
 
     if device is None:
-        return {
-            "authorized": False,
-            "reason": "device_not_registered",
-        }
+        return None, None, None, "device_not_registered"
 
     if not is_verified_pardus_device(device):
-        return {
-            "authorized": False,
-            "reason": "device_not_online_or_verified",
-        }
+        return (
+            None,
+            None,
+            None,
+            "device_not_online_or_verified",
+        )
 
-    # PXE için yalnızca henüz başlamamış veya açılış
-    # aşamasındaki açık yönetici yetkileri geçerlidir.
-    from imaging import (
-        ImageDeployment,
-        ISOImage,
-        ISO_DIR,
-    )
+    from imaging import ImageDeployment, ISOImage, ISO_DIR
 
     deployments = (
         db.query(ImageDeployment)
@@ -104,17 +96,13 @@ def authorize_pxe(
         .all()
     )
 
-    # Birden fazla aktif kayıt varsa hangisinin kullanılacağı
-    # belirsizdir. Güvenli tarafta kalıp erişimi reddet.
     if len(deployments) != 1:
-        return {
-            "authorized": False,
-            "reason": (
-                "deployment_not_found"
-                if not deployments
-                else "multiple_active_deployments"
-            ),
-        }
+        reason = (
+            "deployment_not_found"
+            if not deployments
+            else "multiple_active_deployments"
+        )
+        return None, None, None, reason
 
     deployment = deployments[0]
 
@@ -125,10 +113,7 @@ def authorize_pxe(
     )
 
     if not decision.allowed:
-        return {
-            "authorized": False,
-            "reason": decision.reason,
-        }
+        return None, None, None, decision.reason
 
     iso = (
         db.query(ISOImage)
@@ -137,29 +122,106 @@ def authorize_pxe(
     )
 
     if iso is None:
-        return {
-            "authorized": False,
-            "reason": "image_not_found",
-        }
+        return None, None, None, "image_not_found"
 
     iso_root = Path(ISO_DIR).resolve()
     iso_path = (iso_root / iso.stored_filename).resolve()
 
-    # Depo dışına çıkan dosya yollarını ve sembolik bağlantıları
-    # kabul etme.
+    if iso_path.parent != iso_root or not iso_path.is_file():
+        return None, None, None, "image_file_missing"
+
+    if iso_path.stat().st_size != iso.size_bytes:
+        return None, None, None, "image_size_mismatch"
+
+    return device, deployment, iso, None
+
+
+@router.post(
+    "/pxe/authorize",
+    dependencies=[Depends(verify_pxe_service)],
+)
+def authorize_pxe(
+    request: PxeAuthorizationRequest,
+    db: Session = Depends(get_db),
+):
+    mac = normalize_mac(request.mac_address)
+
+    device, deployment, iso, reason = get_authorized_resources(
+        db,
+        mac,
+    )
+
+    if reason:
+        return {
+            "authorized": False,
+            "reason": reason,
+        }
+
+    token, expires_at = issue_boot_ticket(
+        db,
+        device,
+        mac,
+        deployment,
+        iso,
+    )
+
+    return {
+        "authorized": True,
+        "boot_ticket": token,
+        "expires_at": expires_at.isoformat() + "Z",
+        "expires_in_seconds": BOOT_TICKET_TTL_SECONDS,
+        "deployment_id": deployment.deployment_id,
+    }
+
+
+@router.post(
+    "/pxe/redeem",
+    dependencies=[Depends(verify_pxe_service)],
+)
+def redeem_pxe_ticket(
+    request: PxeRedeemRequest,
+    db: Session = Depends(get_db),
+):
+    mac = normalize_mac(request.mac_address)
+
+    if mac is None:
+        return {
+            "authorized": False,
+            "reason": "invalid_mac",
+        }
+
+    ticket = consume_boot_ticket(
+        db,
+        request.boot_ticket,
+        mac,
+    )
+
+    if ticket is None:
+        return {
+            "authorized": False,
+            "reason": "invalid_expired_or_used_ticket",
+        }
+
+    device, deployment, iso, reason = get_authorized_resources(
+        db,
+        mac,
+    )
+
+    if reason:
+        return {
+            "authorized": False,
+            "reason": reason,
+        }
+
+    # Biletin bağlı olduğu kayıtların hâlâ aynı olduğunu doğrula.
     if (
-        iso_path.parent != iso_root
-        or not iso_path.is_file()
+        device.id != ticket.device_id
+        or deployment.deployment_id != ticket.deployment_id
+        or iso.image_id != ticket.image_id
     ):
         return {
             "authorized": False,
-            "reason": "image_file_missing",
-        }
-
-    if iso_path.stat().st_size != iso.size_bytes:
-        return {
-            "authorized": False,
-            "reason": "image_size_mismatch",
+            "reason": "ticket_binding_mismatch",
         }
 
     return {
