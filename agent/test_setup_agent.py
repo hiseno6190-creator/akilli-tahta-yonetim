@@ -1,8 +1,10 @@
+
 import json
 import os
 import stat
 import tempfile
 import unittest
+
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,19 +25,33 @@ class SetupAgentTests(unittest.TestCase):
                 "mac_address": "aa:bb:cc:dd:ee:01",
             },
         )
+
         self.identity_patcher.start()
         self.addCleanup(self.identity_patcher.stop)
+
+    def create_test_ca(self, directory):
+        ca_path = Path(directory) / "ca.crt"
+        ca_path.write_text(
+            "TEST CA CERTIFICATE",
+            encoding="utf-8",
+        )
+        return str(ca_path)
 
     def test_accepts_https_server(self):
         result = validate_server_url(
             "https://example.com/"
         )
-        self.assertEqual(result, "https://example.com")
+
+        self.assertEqual(
+            result,
+            "https://example.com",
+        )
 
     def test_accepts_local_http_server(self):
         result = validate_server_url(
             "http://127.0.0.1:8000/"
         )
+
         self.assertEqual(
             result,
             "http://127.0.0.1:8000",
@@ -43,11 +59,15 @@ class SetupAgentTests(unittest.TestCase):
 
     def test_rejects_remote_http_server(self):
         with self.assertRaises(ValueError):
-            validate_server_url("http://example.com")
+            validate_server_url(
+                "http://example.com"
+            )
 
     def test_rejects_invalid_server_url(self):
         with self.assertRaises(ValueError):
-            validate_server_url("sunucu-adresi")
+            validate_server_url(
+                "sunucu-adresi"
+            )
 
     def test_rejects_url_with_credentials(self):
         with self.assertRaises(ValueError):
@@ -57,43 +77,100 @@ class SetupAgentTests(unittest.TestCase):
 
     def test_creates_device_specific_config(self):
         with tempfile.TemporaryDirectory() as temp_dir:
+            ca_path = self.create_test_ca(temp_dir)
+
             config_path = create_config(
                 temp_dir,
                 "https://example.com",
                 "test-secret-token",
                 60,
+                ca_path,
             )
 
             self.assertTrue(config_path.exists())
 
             config = json.loads(
-                config_path.read_text(encoding="utf-8")
+                config_path.read_text(
+                    encoding="utf-8"
+                )
             )
 
             self.assertEqual(
                 config["server_url"],
                 "https://example.com",
             )
+
             self.assertEqual(
                 config["agent_token"],
                 "test-secret-token",
             )
+
             self.assertEqual(
                 config["device_mac_address"],
                 "aa:bb:cc:dd:ee:01",
             )
+
             self.assertEqual(
                 config["interval_seconds"],
                 60,
             )
+
             self.assertEqual(
                 config["device_id"],
                 "test-device-id",
             )
 
+            self.assertEqual(
+                config["ca_certificate_path"],
+                str(Path(ca_path).resolve()),
+            )
+
+    def test_https_requires_ca_certificate(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with self.assertRaises(ValueError):
+                create_config(
+                    temp_dir,
+                    "https://example.com",
+                    "test-token",
+                )
+
+    def test_missing_ca_certificate_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            missing_ca = (
+                Path(temp_dir) / "missing-ca.crt"
+            )
+
+            with self.assertRaises(FileNotFoundError):
+                create_config(
+                    temp_dir,
+                    "https://example.com",
+                    "test-token",
+                    ca_certificate_path=str(missing_ca),
+                )
+
+    def test_creates_local_http_config_without_ca(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = create_config(
+                temp_dir,
+                "http://127.0.0.1:8000",
+                "test-token",
+            )
+
+            config = json.loads(
+                config_path.read_text(
+                    encoding="utf-8"
+                )
+            )
+
+            self.assertIsNone(
+                config["ca_certificate_path"]
+            )
+
     def test_does_not_overwrite_existing_config(self):
         with tempfile.TemporaryDirectory() as temp_dir:
+            ca_path = self.create_test_ca(temp_dir)
             path = Path(temp_dir) / "config.json"
+
             path.write_text(
                 '{"existing": true}',
                 encoding="utf-8",
@@ -104,10 +181,13 @@ class SetupAgentTests(unittest.TestCase):
                     temp_dir,
                     "https://example.com",
                     "test-token",
+                    ca_certificate_path=ca_path,
                 )
 
             self.assertEqual(
-                json.loads(path.read_text(encoding="utf-8")),
+                json.loads(
+                    path.read_text(encoding="utf-8")
+                ),
                 {"existing": True},
             )
 
@@ -133,11 +213,13 @@ class SetupAgentTests(unittest.TestCase):
     def test_missing_config_returns_missing(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             result = prepare_existing_config(temp_dir)
+
             self.assertEqual(result, "missing")
 
     def test_matching_mac_preserves_config(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "config.json"
+
             path.write_text(
                 json.dumps({
                     "device_mac_address": "AA:BB:CC:DD:EE:01",
@@ -154,6 +236,7 @@ class SetupAgentTests(unittest.TestCase):
     def test_different_mac_removes_old_config(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "config.json"
+
             path.write_text(
                 json.dumps({
                     "device_mac_address": "AA:BB:CC:DD:EE:99",
@@ -170,25 +253,36 @@ class SetupAgentTests(unittest.TestCase):
     def test_invalid_json_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "config.json"
-            path.write_text("{invalid", encoding="utf-8")
+
+            path.write_text(
+                "{invalid",
+                encoding="utf-8",
+            )
 
             with self.assertRaises(RuntimeError):
                 prepare_existing_config(temp_dir)
 
             self.assertTrue(path.exists())
 
-    @unittest.skipIf(os.name == "nt", "Linux izin testi")
+    @unittest.skipIf(
+        os.name == "nt",
+        "Linux izin testi",
+    )
     def test_config_permissions_are_private(self):
         with tempfile.TemporaryDirectory() as temp_dir:
+            ca_path = self.create_test_ca(temp_dir)
+
             config_path = create_config(
                 temp_dir,
                 "https://example.com",
                 "test-token",
+                ca_certificate_path=ca_path,
             )
 
             directory_mode = stat.S_IMODE(
                 config_path.parent.stat().st_mode
             )
+
             file_mode = stat.S_IMODE(
                 config_path.stat().st_mode
             )
@@ -199,6 +293,7 @@ class SetupAgentTests(unittest.TestCase):
     def test_different_device_id_removes_old_config(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "config.json"
+
             path.write_text(
                 json.dumps({
                     "device_mac_address": "aa:bb:cc:dd:ee:01",
@@ -216,6 +311,7 @@ class SetupAgentTests(unittest.TestCase):
     def test_legacy_config_without_device_id_is_preserved(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "config.json"
+
             path.write_text(
                 json.dumps({
                     "device_mac_address": "aa:bb:cc:dd:ee:01",
