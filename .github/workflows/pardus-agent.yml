@@ -1,0 +1,58 @@
+
+name: Pardus Agent Package
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "agent/**"
+      - "packaging/**"
+      - ".github/workflows/pardus-agent.yml"
+
+jobs:
+  build-agent:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test bağımlılıklarını yükle
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt
+
+      - name: Pardus kurulum betiğini kontrol et
+        run: bash -n packaging/install-pardus.sh
+
+      - name: Ajan kodlarını derle
+        run: python -m compileall -q agent
+
+      - name: Ajan testlerini çalıştır
+        run: |
+          pytest -v \
+            agent/test_agent.py \
+            agent/test_identity.py \
+            agent/test_agent_config.py \
+            agent/test_setup_agent.py \
+            agent/test_operations.py \
+            agent/test_telemetry.py \
+            agent/test_discovery.py
+
+      - name: İndirme paketini oluştur
+        run: |
+          mkdir -p dist
+          tar -czf dist/Akilli-Tahta-Pardus-Ajan.tar.gz agent packaging
+
+      - name: Pardus ajan paketini yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Akilli-Tahta-Pardus-Ajan
+          path: dist/Akilli-Tahta-Pardus-Ajan.tar.gz
+          if-no-files-found: error
+          retention-days: 30
