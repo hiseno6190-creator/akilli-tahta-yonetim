@@ -41,6 +41,7 @@ cd "$PROJECT_ROOT"
 for file in \
     agent/__init__.py \
     agent/agent.py \
+    agent/discovery.py \
     agent/identity.py \
     agent/setup_agent.py \
     agent/telemetry.py \
@@ -98,6 +99,7 @@ install -d -m 755 "$APP_PACKAGING_DIR"
 install -m 644 \
     agent/__init__.py \
     agent/agent.py \
+    agent/discovery.py \
     agent/identity.py \
     agent/setup_agent.py \
     agent/telemetry.py \
@@ -137,6 +139,7 @@ if [[ "$IMAGE_BUILD" == true ]]; then
     echo
     echo "ISO HAZIRLIĞI TAMAMLANDI"
     echo "Ajan dosyaları yerleştirildi."
+    echo "Sunucu keşif modülü yerleştirildi."
     echo "Kurulum betiği ISO'ya kopyalandı."
     echo "Servis tanımları yerleştirildi."
     echo "Tahtaya özel kimlik oluşturulmadı."
@@ -162,7 +165,6 @@ case "$CHECK_STATUS" in
     0)
         echo "Mevcut kayıt bu tahtaya ait. Korunuyor."
         ;;
-
     1)
         echo
         echo "Yeni tahta veya farklı MAC adresi algılandı."
@@ -170,7 +172,6 @@ case "$CHECK_STATUS" in
         echo
         python3 -m agent.setup_agent
         ;;
-
     *)
         echo "HATA: Ajan kimliği kontrol edilemedi."
         echo "Güvenlik nedeniyle kurulum durduruldu."
