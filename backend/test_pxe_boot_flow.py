@@ -97,13 +97,15 @@ def test_old_ticket_records_are_cleaned_on_issue(
     client,
     tmp_path,
 ):
+    old_token_hash = "a" * 64
+
     with TestingSessionLocal() as db:
         device, image, deployment = prepare_valid_board(db, tmp_path)
 
         old_time = ticket_now() - timedelta(days=31)
 
         old_ticket = PxeBootTicket(
-            token_hash="a" * 64,
+            token_hash=old_token_hash,
             device_id=device.id,
             mac_address=device.mac_address,
             deployment_id=deployment.deployment_id,
@@ -114,7 +116,6 @@ def test_old_ticket_records_are_cleaned_on_issue(
         )
         db.add(old_ticket)
         db.commit()
-        old_ticket_id = old_ticket.id
 
     response = authorize(client)
     assert response.json()["authorized"] is True
@@ -122,7 +123,7 @@ def test_old_ticket_records_are_cleaned_on_issue(
     with TestingSessionLocal() as db:
         old_ticket = (
             db.query(PxeBootTicket)
-            .filter_by(id=old_ticket_id)
+            .filter_by(token_hash=old_token_hash)
             .first()
         )
         assert old_ticket is None
