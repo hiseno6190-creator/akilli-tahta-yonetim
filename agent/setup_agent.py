@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
+from agent.discovery import discover_server
 from agent.identity import get_device_identity
 from agent.transport import create_ssl_context, open_url
 
@@ -220,13 +221,10 @@ def create_config(
         "ca_certificate_path": ca_certificate_path,
     }
 
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    file_mode = 0o600 if os.name != "nt" else 0o600
-
     descriptor = os.open(
         config_path,
-        flags,
-        file_mode,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+        0o600,
     )
 
     try:
@@ -312,18 +310,31 @@ def main():
         print("Pardus kaydı yönetici yetkisi gerektirir.")
         return 1
 
-    if os.name == "nt" and platform.system() != "Windows":
-        print("Windows işletim sistemi doğrulanamadı.")
+    if os.name == "nt":
+        print("Bu kurulum yalnızca Pardus ajanı içindir.")
         return 1
 
     server_url = input(
-        "Yönetim sunucusu adresi: "
+        "Yönetim sunucusu adresi "
+        "(otomatik keşif için boş bırakın): "
     ).strip()
 
-    ca_certificate_path = None
-
     try:
+        if not server_url:
+            print("Yerel ağda yönetim sunucusu aranıyor...")
+            server_url = discover_server(timeout=20)
+
+            if not server_url:
+                raise RuntimeError(
+                    "20 saniye içinde uygun yönetim sunucusu bulunamadı. "
+                    "Sunucu adresini elle girebilir veya tekrar deneyebilirsiniz."
+                )
+
+            print(f"Sunucu bulundu: {server_url}")
+
         server_url = validate_server_url(server_url)
+
+        ca_certificate_path = None
 
         if urlparse(server_url).scheme == "https":
             ca_certificate_path = input(
@@ -340,7 +351,6 @@ def main():
                 Path(ca_certificate_path).expanduser().resolve()
             )
 
-            # Kayıt kodunu göndermeden önce sertifikayı doğrula.
             create_ssl_context(
                 server_url,
                 ca_certificate_path,
@@ -349,6 +359,9 @@ def main():
         enrollment_code = getpass.getpass(
             "Panelden oluşturulan tek kullanımlık kayıt kodu: "
         ).strip()
+
+        if not enrollment_code:
+            raise ValueError("Kayıt kodu boş olamaz.")
 
         token = request_enrollment(
             server_url,
