@@ -71,9 +71,9 @@ jobs:
         working-directory: backend
         run: pytest -v test_pxe_policy.py
 
-      - name: PXE API güvenlik testleri
+      - name: PXE API ve açılış akışı güvenlik testleri
         working-directory: backend
-        run: pytest -v test_pxe_api.py
+        run: pytest -v test_pxe_api.py test_pxe_boot_flow.py
 
       - name: Tahta ajanı otomatik testleri
         working-directory: .
