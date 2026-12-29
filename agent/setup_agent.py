@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from agent.identity import get_device_identity
+from agent.transport import create_ssl_context, open_url
 
 
 def get_config_directory():
@@ -45,17 +46,14 @@ def validate_server_url(server_url):
         "localhost",
         "::1",
     ):
-        raise ValueError("Ağ üzerinden bağlantıda HTTPS kullanılmalıdır.")
+        raise ValueError(
+            "Ağ üzerinden bağlantıda HTTPS kullanılmalıdır."
+        )
 
     return server_url.rstrip("/")
 
 
-
 def prepare_existing_config(directory=None):
-    """
-    Mevcut ayarın fiziksel MAC ve varsa cihaz UUID
-    kimliğiyle eşleşmesini kontrol et.
-    """
     directory = Path(directory or get_config_directory())
     config_path = directory / "config.json"
 
@@ -88,8 +86,6 @@ def prepare_existing_config(directory=None):
         == identity["mac_address"].strip().lower()
     )
 
-    # Eski sürüm ayarlarında device_id bulunmayabilir.
-    # Bunları load_config aşamasında yükselteceğiz.
     device_id_matches = (
         saved_device_id is None
         or saved_device_id == identity["device_id"]
@@ -101,14 +97,24 @@ def prepare_existing_config(directory=None):
     config_path.unlink()
     return "removed_stale"
 
-def request_enrollment(server_url, enrollment_code):
+
+def request_enrollment(
+    server_url,
+    enrollment_code,
+    ca_certificate_path=None,
+):
+    ssl_context = create_ssl_context(
+        server_url,
+        ca_certificate_path,
+    )
+
     identity = get_device_identity()
 
     payload = {
         "mac_address": identity["mac_address"],
         "device_id": identity["device_id"],
         "enrollment_code": enrollment_code,
-        "agent_version": "1.5.0",
+        "agent_version": "1.7.0",
     }
 
     body = json.dumps(payload).encode("utf-8")
@@ -121,27 +127,45 @@ def request_enrollment(server_url, enrollment_code):
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        with open_url(
+            request,
+            timeout=20,
+            ssl_context=ssl_context,
+        ) as response:
+            result = json.loads(
+                response.read().decode("utf-8")
+            )
 
     except urllib.error.HTTPError as error:
         try:
-            details = json.loads(error.read().decode("utf-8"))
+            details = json.loads(
+                error.read().decode("utf-8")
+            )
             message = details.get("detail", str(error))
         except Exception:
             message = str(error)
 
-        raise RuntimeError(f"Kayıt reddedildi: {message}") from error
+        raise RuntimeError(
+            f"Kayıt reddedildi: {message}"
+        ) from error
 
     token = result.get("agent_token")
 
     if not isinstance(token, str) or not token:
-        raise RuntimeError("Sunucu geçerli ajan anahtarı döndürmedi.")
+        raise RuntimeError(
+            "Sunucu geçerli ajan anahtarı döndürmedi."
+        )
 
     return token
 
 
-def create_config(directory, server_url, token, interval=60):
+def create_config(
+    directory,
+    server_url,
+    token,
+    interval=60,
+    ca_certificate_path=None,
+):
     directory = Path(directory)
 
     if not token or not token.strip():
@@ -151,7 +175,32 @@ def create_config(directory, server_url, token, interval=60):
         raise ValueError("Bağlantı aralığı geçersiz.")
 
     if not 30 <= interval <= 120:
-        raise ValueError("Bağlantı aralığı 30–120 saniye olmalıdır.")
+        raise ValueError(
+            "Bağlantı aralığı 30–120 saniye olmalıdır."
+        )
+
+    server_url = validate_server_url(server_url)
+
+    if urlparse(server_url).scheme == "https":
+        if not ca_certificate_path:
+            raise ValueError(
+                "HTTPS için CA sertifika yolu zorunludur."
+            )
+
+        certificate_path = Path(
+            ca_certificate_path
+        ).expanduser()
+
+        if not certificate_path.is_file():
+            raise FileNotFoundError(
+                f"CA sertifikası bulunamadı: {certificate_path}"
+            )
+
+        ca_certificate_path = str(
+            certificate_path.resolve()
+        )
+    else:
+        ca_certificate_path = None
 
     identity = get_device_identity()
 
@@ -163,22 +212,32 @@ def create_config(directory, server_url, token, interval=60):
     config_path = directory / "config.json"
 
     config = {
-    "server_url": validate_server_url(server_url),
-    "agent_token": token.strip(),
-    "interval_seconds": interval,
-    "device_mac_address": identity["mac_address"],
-    "device_id": identity["device_id"],
-}
+        "server_url": server_url,
+        "agent_token": token.strip(),
+        "interval_seconds": interval,
+        "device_mac_address": identity["mac_address"],
+        "device_id": identity["device_id"],
+        "ca_certificate_path": ca_certificate_path,
+    }
 
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    file_mode = 0o600 if os.name != "nt" else 0o666
+    file_mode = 0o600 if os.name != "nt" else 0o600
 
-    descriptor = os.open(config_path, flags, file_mode)
+    descriptor = os.open(
+        config_path,
+        flags,
+        file_mode,
+    )
 
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        with os.fdopen(
+            descriptor,
+            "w",
+            encoding="utf-8",
+        ) as file:
             json.dump(config, file, indent=2)
             file.write("\n")
+
     except Exception:
         try:
             config_path.unlink()
@@ -234,7 +293,9 @@ def main():
             return 2
 
         if result == "matching":
-            print("Mevcut ajan ayarı bu MAC adresiyle eşleşiyor.")
+            print(
+                "Mevcut ajan ayarı bu MAC adresiyle eşleşiyor."
+            )
             return 0
 
         if result == "removed_stale":
@@ -255,23 +316,51 @@ def main():
         print("Windows işletim sistemi doğrulanamadı.")
         return 1
 
-    server_url = input("Yönetim sunucusu adresi: ").strip()
-    enrollment_code = getpass.getpass(
-        "Panelden oluşturulan tek kullanımlık kayıt kodu: "
+    server_url = input(
+        "Yönetim sunucusu adresi: "
     ).strip()
+
+    ca_certificate_path = None
 
     try:
         server_url = validate_server_url(server_url)
 
+        if urlparse(server_url).scheme == "https":
+            ca_certificate_path = input(
+                "Sunucudan güvenilir yolla kopyalanan "
+                "ca.crt dosyasının tam yolu: "
+            ).strip()
+
+            if not ca_certificate_path:
+                raise ValueError(
+                    "HTTPS için CA sertifikası gereklidir."
+                )
+
+            ca_certificate_path = str(
+                Path(ca_certificate_path).expanduser().resolve()
+            )
+
+            # Kayıt kodunu göndermeden önce sertifikayı doğrula.
+            create_ssl_context(
+                server_url,
+                ca_certificate_path,
+            )
+
+        enrollment_code = getpass.getpass(
+            "Panelden oluşturulan tek kullanımlık kayıt kodu: "
+        ).strip()
+
         token = request_enrollment(
             server_url,
             enrollment_code,
+            ca_certificate_path,
         )
 
         config_path = create_config(
             get_config_directory(),
             server_url,
             token,
+            ca_certificate_path=ca_certificate_path,
         )
 
         if os.name == "nt":
