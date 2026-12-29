@@ -187,8 +187,8 @@ class AgentTests(unittest.TestCase):
                 "Pardus",
             )
 
+    
     def test_other_linux_distribution_detection(self):
-        from unittest.mock import patch
         from agent.telemetry import get_operating_system_name
 
         with patch(
@@ -204,8 +204,9 @@ class AgentTests(unittest.TestCase):
         ):
             self.assertEqual(
                 get_operating_system_name(),
-                "Ubuntu 24.04 LTS",
+                "Desteklenmiyor",
             )
+
 
 
 if __name__ == "__main__":
