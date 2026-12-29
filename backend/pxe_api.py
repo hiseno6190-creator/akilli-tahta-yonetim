@@ -61,8 +61,6 @@ def verify_pxe_service(
 
 
 def get_authorized_resources(db, mac):
-    """MAC için geçerli tahta, dağıtım ve ISO kaydını doğrular."""
-
     if mac is None:
         return None, None, None, "invalid_mac"
 
@@ -213,7 +211,6 @@ def redeem_pxe_ticket(
             "reason": reason,
         }
 
-    # Biletin bağlı olduğu kayıtların hâlâ aynı olduğunu doğrula.
     if (
         device.id != ticket.device_id
         or deployment.deployment_id != ticket.deployment_id
@@ -223,6 +220,17 @@ def redeem_pxe_ticket(
             "authorized": False,
             "reason": "ticket_binding_mismatch",
         }
+
+    # Açılış başarıyla yetkilendirildi; dağıtımı booting'e taşı.
+    if deployment.state == "authorized":
+        from imaging import utc_now
+
+        now = utc_now()
+        deployment.state = "booting"
+        deployment.started_at = now
+        deployment.updated_at = now
+        db.commit()
+        db.refresh(deployment)
 
     return {
         "authorized": True,
