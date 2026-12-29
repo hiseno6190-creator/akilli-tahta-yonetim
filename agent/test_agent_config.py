@@ -49,7 +49,7 @@ class AgentConfigTests(unittest.TestCase):
 
             with self.assertRaisesRegex(
                 ValueError,
-                "UUID kimliği eşleşmedi",
+                "UUID kimliği eşleşmiyor",
             ):
                 load_config(path)
 
