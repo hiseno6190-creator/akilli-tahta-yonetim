@@ -67,6 +67,10 @@ jobs:
         working-directory: backend
         run: pytest -v test_imaging.py
 
+      - name: PXE MAC ve yetkilendirme testleri
+        working-directory: backend
+        run: pytest -v test_pxe_policy.py
+
       - name: Tahta ajanı otomatik testleri
         working-directory: .
         run: >
