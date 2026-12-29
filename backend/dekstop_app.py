@@ -9,14 +9,12 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 
-# Windows EXE modunda eksik çıktı kanallarını oluştur
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w", encoding="utf-8")
 
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
-# Yerel ayar klasörü
 if os.name == "nt":
     CONFIG_DIR = Path(os.getenv("APPDATA", Path.home()))
     CONFIG_DIR = CONFIG_DIR / "AkilliTahtaYonetim"
@@ -26,8 +24,6 @@ else:
 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 CONFIG_FILE = CONFIG_DIR / ".env"
 
-
-# İlk çalıştırmada yönetici parolasını belirle
 if not CONFIG_FILE.exists():
     root = tk.Tk()
     root.withdraw()
@@ -52,30 +48,23 @@ if not CONFIG_FILE.exists():
         "Yönetici parolası kaydedildi.",
         parent=root,
     )
-
     root.destroy()
 
-
-# Sunucuyu başlat
 import uvicorn
 import main
 
 from server_discovery import ServerDiscoveryBroadcaster
+from tls_certificate import ensure_tls_certificate
 
-
-# LAN erişimi yalnızca TLS sertifikası varsa açılır.
-cert = os.getenv("AKILLI_TAHTA_TLS_CERT")
-key = os.getenv("AKILLI_TAHTA_TLS_KEY")
-
-lan = bool(cert and key)
+tls_files = ensure_tls_certificate(CONFIG_DIR)
 
 server = uvicorn.Server(
     uvicorn.Config(
         main.app,
-        host="0.0.0.0" if lan else "127.0.0.1",
-        ssl_certfile=cert if lan else None,
-        ssl_keyfile=key if lan else None,
+        host="0.0.0.0",
         port=8000,
+        ssl_certfile=tls_files["certificate"],
+        ssl_keyfile=tls_files["private_key"],
         log_level="warning",
         log_config=None,
     )
@@ -85,23 +74,22 @@ server_thread = threading.Thread(
     target=server.run,
     daemon=True,
 )
-
 server_thread.start()
 
-
-# Sunucunun hazır olmasını bekle
-local_url = os.getenv(
-    "AKILLI_TAHTA_LOCAL_URL",
-    "https://localhost:8000" if lan else "http://127.0.0.1:8000",
-)
+local_url = "https://localhost:8000"
 
 server_ready = False
 
 for _ in range(60):
     try:
+        context = __import__("ssl").create_default_context(
+            cafile=tls_files["ca_certificate"]
+        )
+
         urllib.request.urlopen(
             local_url + "/health",
-            timeout=1,
+            timeout=2,
+            context=context,
         )
 
         server_ready = True
@@ -110,27 +98,19 @@ for _ in range(60):
     except Exception:
         time.sleep(0.5)
 
-
-# Sunucu hazırsa yerel ağda keşif sinyali yayınla.
-# api_ready=False olduğunda duyuru yalnızca IP bilgisidir.
-# Ajan bu durumda henüz API bağlantısı kurmamalıdır.
 discovery_service = None
 
 if server_ready:
     discovery_service = ServerDiscoveryBroadcaster(
         port=8000,
         interval=5,
-        api_ready=lan,
+        api_ready=True,
     )
-
     discovery_service.start()
 
-
-# Masaüstü kontrol penceresi
 root = tk.Tk()
-
 root.title("Akıllı Tahta Yönetim Sistemi")
-root.geometry("390x210")
+root.geometry("410x230")
 root.resizable(False, False)
 
 if server_ready:
@@ -142,34 +122,30 @@ if server_ready:
         font=("Arial", 14, "bold"),
     ).pack(pady=15)
 
-    if lan:
-        status_text = (
-            "Yönetim paneli tarayıcıda açıldı.\n"
-            "Güvenli yerel ağ erişimi etkin."
-        )
-    else:
-        status_text = (
-            "Yönetim paneli tarayıcıda açıldı.\n"
-            "Sunucu IP keşif sinyali yayınlanıyor.\n"
-            "Tahta API bağlantısı TLS ayarı bekliyor."
-        )
-
     tk.Label(
         root,
-        text=status_text + "\nUygulamayı kapatmak sunucuyu durdurur.",
-        font=("Arial", 10),
+        text=(
+            "Güvenli HTTPS sunucusu çalışıyor.\n"
+            "Yerel ağ keşif sinyali yayınlanıyor.\n"
+            "Sertifika dosyası:\n"
+            f"{tls_files['ca_certificate']}\n"
+            "Uygulamayı kapatmak sunucuyu durdurur."
+        ),
+        font=("Arial", 9),
+        wraplength=380,
+        justify="center",
     ).pack(pady=5)
 
 else:
     tk.Label(
         root,
-        text="Sunucu başlatılamadı.",
+        text="Güvenli sunucu başlatılamadı.",
         font=("Arial", 12, "bold"),
     ).pack(pady=20)
 
     messagebox.showerror(
         "Başlatma hatası",
-        "Yerel sunucu başlatılamadı. Uygulamayı yeniden deneyin.",
+        "HTTPS sunucusu başlatılamadı.",
     )
 
 
