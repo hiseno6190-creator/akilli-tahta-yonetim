@@ -88,4 +88,5 @@ jobs:
             agent/test_agent_config.py \
             agent/test_setup_agent.py \
             agent/test_operations.py \
-            agent/test_telemetry.py
+            agent/test_telemetry.py \
+            agent/test_discovery.py
