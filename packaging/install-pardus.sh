@@ -6,6 +6,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
 APP_DIR="/opt/akilli-tahta"
+APP_PACKAGING_DIR="$APP_DIR/packaging"
+
 SERVICE_NAME="akilli-tahta-agent.service"
 WOL_SERVICE_NAME="akilli-tahta-wol.service"
 
@@ -44,6 +46,8 @@ for file in \
     agent/telemetry.py \
     agent/boot_config.py \
     agent/transport.py \
+    agent/config.example.json \
+    packaging/install-pardus.sh \
     packaging/akilli-tahta-agent.service \
     packaging/akilli-tahta-wol.service
 do
@@ -85,9 +89,11 @@ else
     echo "[3/7] ISO hazırlama modunda servis başlatılmayacak."
 fi
 
-echo "[4/7] Ajan dosyaları kuruluyor..."
+echo "[4/7] Ajan dosyaları ve kurulum betikleri yerleştiriliyor..."
+
 install -d -m 755 "$APP_DIR"
 install -d -m 755 "$APP_DIR/agent"
+install -d -m 755 "$APP_PACKAGING_DIR"
 
 install -m 644 \
     agent/__init__.py \
@@ -103,7 +109,17 @@ install -m 644 \
     agent/config.example.json \
     "$APP_DIR/agent/config.example.json"
 
-echo "[5/7] Sistem servisleri kuruluyor..."
+install -m 755 \
+    packaging/install-pardus.sh \
+    "$APP_PACKAGING_DIR/install-pardus.sh"
+
+install -m 644 \
+    packaging/akilli-tahta-agent.service \
+    packaging/akilli-tahta-wol.service \
+    "$APP_PACKAGING_DIR/"
+
+echo "[5/7] Sistem servis tanımları kuruluyor..."
+
 install -m 644 \
     packaging/akilli-tahta-agent.service \
     "$SERVICE_FILE"
@@ -113,13 +129,16 @@ install -m 644 \
     "$WOL_SERVICE_FILE"
 
 echo "[6/7] Python dosyaları kontrol ediliyor..."
+
 cd "$APP_DIR"
 python3 -m compileall -q agent
 
 if [[ "$IMAGE_BUILD" == true ]]; then
     echo
     echo "ISO HAZIRLIĞI TAMAMLANDI"
-    echo "Ajan dosyaları ve servis tanımları yerleştirildi."
+    echo "Ajan dosyaları yerleştirildi."
+    echo "Kurulum betiği ISO'ya kopyalandı."
+    echo "Servis tanımları yerleştirildi."
     echo "Tahtaya özel kimlik oluşturulmadı."
     echo "Ajan anahtarı oluşturulmadı."
     echo "Ajan servisi etkinleştirilmedi."
