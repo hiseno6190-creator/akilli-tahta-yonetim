@@ -1,3 +1,4 @@
+
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
@@ -10,6 +11,20 @@ WOL_SERVICE_NAME="akilli-tahta-wol.service"
 
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
 WOL_SERVICE_FILE="/etc/systemd/system/${WOL_SERVICE_NAME}"
+
+MODE="${1:-install}"
+
+if [[ "$#" -gt 1 ]] || [[ "$MODE" != "install" && "$MODE" != "--image-build" ]]; then
+    echo "Kullanım:"
+    echo "  sudo bash install-pardus.sh"
+    echo "  sudo bash install-pardus.sh --image-build"
+    exit 2
+fi
+
+IMAGE_BUILD=false
+if [[ "$MODE" == "--image-build" ]]; then
+    IMAGE_BUILD=true
+fi
 
 echo "Akıllı Tahta Ajanı Güvenli Pardus Kurulumu"
 echo "-------------------------------------------"
@@ -28,6 +43,7 @@ for file in \
     agent/setup_agent.py \
     agent/telemetry.py \
     agent/boot_config.py \
+    agent/transport.py \
     packaging/akilli-tahta-agent.service \
     packaging/akilli-tahta-wol.service
 do
@@ -37,10 +53,24 @@ do
     fi
 done
 
-echo "[1/8] Paket listeleri güncelleniyor..."
+if [[ "$IMAGE_BUILD" == true ]]; then
+    if [[ -e /var/lib/akilli-tahta-agent/identity.json ]] || \
+       [[ -e /etc/akilli-tahta-agent/config.json ]] || \
+       [[ -e /var/lib/akilli-tahta-agent/identity.tmp ]] || \
+       [[ -e /etc/akilli-tahta-agent/config.json.tmp ]]; then
+        echo "HATA: İmaj hazırlama ortamında eski ajan kimliği veya ayarı bulundu."
+        echo "Ortak kimlik ya da ajan anahtarı ISO'ya gömülmeyecek."
+        echo "Temiz bir Pardus imajında tekrar deneyin."
+        exit 1
+    fi
+
+    echo "ISO hazırlama modu: Tahta kimliği ve ajan anahtarı oluşturulmayacak."
+fi
+
+echo "[1/7] Paket listeleri güncelleniyor..."
 apt-get update
 
-echo "[2/8] Gerekli sistem paketleri kuruluyor..."
+echo "[2/7] Gerekli sistem paketleri kuruluyor..."
 apt-get install -y \
     python3 \
     python3-psutil \
@@ -48,18 +78,32 @@ apt-get install -y \
     efibootmgr \
     mokutil
 
-echo "[3/8] Eski ajan durduruluyor..."
-systemctl stop "$SERVICE_NAME" 2>/dev/null || true
+if [[ "$IMAGE_BUILD" != true ]]; then
+    echo "[3/7] Eski ajan durduruluyor..."
+    systemctl stop "$SERVICE_NAME" 2>/dev/null || true
+else
+    echo "[3/7] ISO hazırlama modunda servis başlatılmayacak."
+fi
 
-echo "[4/8] Ajan dosyaları kuruluyor..."
+echo "[4/7] Ajan dosyaları kuruluyor..."
 install -d -m 755 "$APP_DIR"
 install -d -m 755 "$APP_DIR/agent"
-install -d -m 700 /var/lib/akilli-tahta-agent
-install -d -m 700 /etc/akilli-tahta-agent
 
-install -m 644 agent/*.py "$APP_DIR/agent/"
+install -m 644 \
+    agent/__init__.py \
+    agent/agent.py \
+    agent/identity.py \
+    agent/setup_agent.py \
+    agent/telemetry.py \
+    agent/boot_config.py \
+    agent/transport.py \
+    "$APP_DIR/agent/"
 
-echo "[5/8] Sistem servisleri kuruluyor..."
+install -m 644 \
+    agent/config.example.json \
+    "$APP_DIR/agent/config.example.json"
+
+echo "[5/7] Sistem servisleri kuruluyor..."
 install -m 644 \
     packaging/akilli-tahta-agent.service \
     "$SERVICE_FILE"
@@ -68,8 +112,27 @@ install -m 644 \
     packaging/akilli-tahta-wol.service \
     "$WOL_SERVICE_FILE"
 
-echo "[6/8] Klon imaj ve ajan kimliği kontrol ediliyor..."
+echo "[6/7] Python dosyaları kontrol ediliyor..."
 cd "$APP_DIR"
+python3 -m compileall -q agent
+
+if [[ "$IMAGE_BUILD" == true ]]; then
+    echo
+    echo "ISO HAZIRLIĞI TAMAMLANDI"
+    echo "Ajan dosyaları ve servis tanımları yerleştirildi."
+    echo "Tahtaya özel kimlik oluşturulmadı."
+    echo "Ajan anahtarı oluşturulmadı."
+    echo "Ajan servisi etkinleştirilmedi."
+    echo
+    echo "Gerçek tahtada ilk açılıştan sonra şu komutu çalıştırın:"
+    echo "sudo bash /opt/akilli-tahta/packaging/install-pardus.sh"
+    exit 0
+fi
+
+echo "[7/7] Tahtaya özel güvenli kayıt yapılıyor..."
+
+install -d -m 700 /var/lib/akilli-tahta-agent
+install -d -m 700 /etc/akilli-tahta-agent
 
 set +e
 python3 -m agent.setup_agent --prepare-install
@@ -96,10 +159,7 @@ case "$CHECK_STATUS" in
         ;;
 esac
 
-echo "[7/8] Python dosyaları kontrol ediliyor..."
-python3 -m compileall -q agent
-
-echo "[8/8] Servisler etkinleştiriliyor..."
+echo "Servisler etkinleştiriliyor..."
 systemctl daemon-reload
 systemctl enable --now "$SERVICE_NAME"
 
