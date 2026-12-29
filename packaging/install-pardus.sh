@@ -36,6 +36,19 @@ if [[ "${EUID}" -ne 0 ]]; then
     exit 1
 fi
 
+if [[ ! -r /etc/os-release ]]; then
+    echo "HATA: İşletim sistemi bilgisi okunamadı."
+    exit 1
+fi
+
+. /etc/os-release
+
+if [[ "${ID,,}" != "pardus" ]]; then
+    echo "HATA: Bu ajan yalnızca Pardus için hazırlanmıştır."
+    echo "Algılanan işletim sistemi: ${PRETTY_NAME:-Bilinmiyor}"
+    exit 1
+fi
+
 cd "$PROJECT_ROOT"
 
 for file in \
