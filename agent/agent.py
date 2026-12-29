@@ -15,9 +15,10 @@ from urllib.parse import quote, urlencode, urlparse
 from agent.identity import get_device_identity
 from agent.setup_agent import validate_server_url
 from agent.telemetry import collect, get_operating_system_name
+from agent.transport import create_ssl_context, open_url
 
 
-AGENT_VERSION = "1.6.0"
+AGENT_VERSION = "1.7.0"
 DEFAULT_INTERVAL = 60
 REQUEST_TIMEOUT = 15
 MAX_RETRY_INTERVAL = 300
@@ -66,14 +67,12 @@ def load_config(config_path):
         if saved_device_id != current_device_id:
             raise ValueError(
                 "Ajan ayarları bu tahtaya ait değil. "
-                "UUID kimliği eşleşmedi."
+                "UUID kimliği eşleşmiyor."
             )
     else:
         config["device_id"] = current_device_id
 
-        temporary_path = path.with_name(
-            path.name + ".tmp"
-        )
+        temporary_path = path.with_name(path.name + ".tmp")
 
         try:
             with temporary_path.open(
@@ -97,7 +96,11 @@ def load_config(config_path):
 
     server_url = config.get("server_url")
     token = config.get("agent_token")
-    interval = config.get("interval_seconds", DEFAULT_INTERVAL)
+    interval = config.get(
+        "interval_seconds",
+        DEFAULT_INTERVAL,
+    )
+    ca_certificate_path = config.get("ca_certificate_path")
 
     if not isinstance(server_url, str) or not server_url.strip():
         raise ValueError("Sunucu adresi eksik veya geçersiz.")
@@ -111,11 +114,20 @@ def load_config(config_path):
     if not 30 <= interval <= 120:
         raise ValueError("Bağlantı aralığı 30–120 saniye olmalıdır.")
 
+    server_url = validate_server_url(server_url)
+
+    # HTTPS için CA sertifikasını burada zorunlu olarak doğrula.
+    create_ssl_context(
+        server_url,
+        ca_certificate_path,
+    )
+
     return {
-        "server_url": validate_server_url(server_url),
+        "server_url": server_url,
         "agent_token": token,
         "interval_seconds": interval,
         "device_id": current_device_id,
+        "ca_certificate_path": ca_certificate_path,
     }
 
 
@@ -145,7 +157,7 @@ def get_local_ip(server_url):
         sock.close()
 
 
-def send_heartbeat(server_url, token):
+def send_heartbeat(server_url, token, ssl_context=None):
     identity = get_device_identity()
 
     data = {
@@ -169,9 +181,10 @@ def send_heartbeat(server_url, token):
         method="POST",
     )
 
-    with urllib.request.urlopen(
+    with open_url(
         request,
         timeout=REQUEST_TIMEOUT,
+        ssl_context=ssl_context,
     ) as response:
         result = json.loads(
             response.read().decode("utf-8")
@@ -186,7 +199,6 @@ def send_heartbeat(server_url, token):
 
 
 def schedule_pxe_restart(operation_id):
-    """PXE BootNext ayarından sonra gecikmeli yeniden başlatma planla."""
     if os.name == "nt":
         command = [
             "shutdown.exe",
@@ -219,8 +231,12 @@ def schedule_pxe_restart(operation_id):
         )
 
 
-def poll_operations(server_url, token, device_id):
-    """Sunucudan doğrulanmış yönetim komutlarını al ve uygula."""
+def poll_operations(
+    server_url,
+    token,
+    device_id,
+    ssl_context=None,
+):
     if os.getenv("AKILLI_TAHTA_POWER_ENABLED") != "1":
         return
 
@@ -240,9 +256,10 @@ def poll_operations(server_url, token, device_id):
             method="POST",
         )
 
-        with urllib.request.urlopen(
+        with open_url(
             request,
             timeout=REQUEST_TIMEOUT,
+            ssl_context=ssl_context,
         ) as response:
             content = response.read().decode("utf-8")
 
@@ -400,6 +417,11 @@ def run_agent(config):
     token = config["agent_token"]
     interval = config["interval_seconds"]
 
+    ssl_context = create_ssl_context(
+        server_url,
+        config.get("ca_certificate_path"),
+    )
+
     retry_interval = interval
 
     logging.info("Akıllı Tahta Ajanı başlatıldı.")
@@ -410,6 +432,7 @@ def run_agent(config):
             result = send_heartbeat(
                 server_url,
                 token,
+                ssl_context,
             )
 
             device_id = result.get("device_id")
@@ -419,6 +442,7 @@ def run_agent(config):
                     server_url,
                     token,
                     device_id,
+                    ssl_context,
                 )
 
             retry_interval = interval
