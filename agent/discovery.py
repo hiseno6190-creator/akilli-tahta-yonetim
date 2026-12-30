@@ -1,4 +1,3 @@
-
 """Yönetim sunucusunu güvenli sınırlarla yerel ağda keşfeder."""
 
 import ipaddress
@@ -11,6 +10,10 @@ DISCOVERY_PORT = 37020
 PROTOCOL_NAME = "akilli-tahta-yonetim"
 PROTOCOL_VERSION = 1
 MAX_PACKET_SIZE = 4096
+
+# İlk sunucu duyurusundan sonra diğer sunucuları da duyabilmek için
+# kısa bir ek dinleme süresi.
+DISCOVERY_SETTLE_SECONDS = 6
 
 
 def parse_announcement(data, source_ip):
@@ -78,8 +81,31 @@ def parse_announcement(data, source_ip):
         return None
 
 
+def select_server(candidates):
+    """Tek sunucu varsa seçer; birden fazla sunucuda güvenli biçimde durur."""
+
+    unique_candidates = sorted({
+        candidate
+        for candidate in candidates
+        if isinstance(candidate, str) and candidate
+    })
+
+    if not unique_candidates:
+        return None
+
+    if len(unique_candidates) > 1:
+        addresses = ", ".join(unique_candidates)
+        raise RuntimeError(
+            "Yerel ağda birden fazla yönetim sunucusu bulundu: "
+            f"{addresses}. Güvenlik nedeniyle otomatik kayıt yapılmadı. "
+            "Yalnızca bu okula ait yönetim sunucusu açık olmalıdır."
+        )
+
+    return unique_candidates[0]
+
+
 def discover_server(timeout=15):
-    """UDP 37020 üzerinden geçerli yönetim sunucusunu arar."""
+    """UDP 37020 üzerinden sunucu arar ve tek sunucu olduğundan emin olur."""
 
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
         raise ValueError("Keşif zaman aşımı geçersiz.")
@@ -88,25 +114,49 @@ def discover_server(timeout=15):
         raise ValueError("Keşif süresi 1–120 saniye arasında olmalıdır.")
 
     deadline = time.monotonic() + timeout
+    candidates = set()
+    settle_deadline = None
 
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("0.0.0.0", DISCOVERY_PORT))
 
         while True:
-            remaining = deadline - time.monotonic()
+            now = time.monotonic()
+
+            active_deadline = deadline
+
+            if settle_deadline is not None:
+                active_deadline = min(
+                    deadline,
+                    settle_deadline,
+                )
+
+            remaining = active_deadline - now
 
             if remaining <= 0:
-                return None
+                return select_server(candidates)
 
             sock.settimeout(remaining)
 
             try:
                 data, address = sock.recvfrom(MAX_PACKET_SIZE)
             except socket.timeout:
-                return None
+                return select_server(candidates)
 
             server_url = parse_announcement(data, address[0])
 
-            if server_url:
-                return server_url
+            if not server_url:
+                continue
+
+            if server_url not in candidates:
+                candidates.add(server_url)
+
+                if len(candidates) > 1:
+                    return select_server(candidates)
+
+            if settle_deadline is None:
+                settle_deadline = min(
+                    deadline,
+                    time.monotonic() + DISCOVERY_SETTLE_SECONDS,
+                )
