@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
@@ -74,7 +73,7 @@ done
 if [[ "$IMAGE_BUILD" == true ]]; then
     if [[ -e /var/lib/akilli-tahta-agent/identity.json ]] || \
        [[ -e /etc/akilli-tahta-agent/config.json ]] || \
-       [[ -e /var/lib/akilli-tahta-agent/identity.tmp ]] || \
+       [[ -e /var/lib/akilli-tahta-agent/identity.json.tmp ]] || \
        [[ -e /etc/akilli-tahta-agent/config.json.tmp ]]; then
         echo "HATA: İmaj hazırlama ortamında eski ajan kimliği veya ayarı bulundu."
         echo "Ortak kimlik ya da ajan anahtarı ISO'ya gömülmeyecek."
@@ -92,6 +91,7 @@ echo "[2/7] Gerekli sistem paketleri kuruluyor..."
 apt-get install -y \
     python3 \
     python3-psutil \
+    python3-cryptography \
     ethtool \
     efibootmgr \
     mokutil
@@ -148,14 +148,21 @@ echo "[6/7] Python dosyaları kontrol ediliyor..."
 cd "$APP_DIR"
 python3 -m compileall -q agent
 
+python3 -c \
+    "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; Ed25519PrivateKey.generate()" \
+    || {
+        echo "HATA: Ed25519 anahtar üretimi çalışmıyor."
+        exit 1
+    }
+
 if [[ "$IMAGE_BUILD" == true ]]; then
     echo
     echo "ISO HAZIRLIĞI TAMAMLANDI"
     echo "Ajan dosyaları yerleştirildi."
     echo "Sunucu keşif modülü yerleştirildi."
-    echo "Kurulum betiği ISO'ya kopyalandı."
-    echo "Servis tanımları yerleştirildi."
+    echo "Kriptografik anahtar desteği kuruldu."
     echo "Tahtaya özel kimlik oluşturulmadı."
+    echo "Özel anahtar oluşturulmadı."
     echo "Ajan anahtarı oluşturulmadı."
     echo "Ajan servisi etkinleştirilmedi."
     echo
