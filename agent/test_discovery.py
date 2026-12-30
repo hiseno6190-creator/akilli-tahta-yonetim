@@ -1,8 +1,10 @@
-
 import json
 import unittest
 
-from agent.discovery import parse_announcement
+from agent.discovery import (
+    parse_announcement,
+    select_server,
+)
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -123,6 +125,27 @@ class DiscoveryTests(unittest.TestCase):
             "192.168.1.10",
         )
         self.assertIsNone(result)
+
+    def test_selects_one_server(self):
+        result = select_server([
+            "https://192.168.1.10:8000",
+            "https://192.168.1.10:8000",
+        ])
+
+        self.assertEqual(
+            result,
+            "https://192.168.1.10:8000",
+        )
+
+    def test_returns_none_when_no_server_exists(self):
+        self.assertIsNone(select_server([]))
+
+    def test_rejects_multiple_servers(self):
+        with self.assertRaises(RuntimeError):
+            select_server([
+                "https://192.168.1.10:8000",
+                "https://192.168.1.20:8000",
+            ])
 
 
 if __name__ == "__main__":
