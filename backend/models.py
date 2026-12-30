@@ -1,4 +1,3 @@
-
 from datetime import datetime
 
 from sqlalchemy import (
@@ -31,6 +30,15 @@ class Device(Base):
         index=True,
     )
 
+    # Tahtanın Ed25519 açık anahtarı (Base64).
+    # Özel anahtar kesinlikle sunucuya gönderilmez.
+    public_key = Column(
+        String(44),
+        unique=True,
+        nullable=True,
+        index=True,
+    )
+
     board_name = Column(String(100), nullable=False)
 
     ip_address = Column(String(45), nullable=True)
@@ -41,7 +49,6 @@ class Device(Base):
 
     agent_token_hash = Column(String(64), nullable=True)
 
-    # Tek kullanımlık ilk kayıt bilgileri.
     enrollment_code_hash = Column(String(64), nullable=True)
     enrollment_expires_at = Column(DateTime, nullable=True)
 
