@@ -1,4 +1,3 @@
-
 from datetime import datetime, timedelta, timezone
 import secrets
 
@@ -44,8 +43,6 @@ def create_enrollment_code(
         datetime.now(timezone.utc) + timedelta(minutes=30)
     )
 
-    # Eski ajan anahtarı yeni kayıt başarıyla tamamlanana
-    # kadar geçerli kalır.
     db.commit()
 
     return {
@@ -53,7 +50,9 @@ def create_enrollment_code(
         "board_name": device.board_name,
         "enrollment_code": code,
         "expires_in_minutes": 30,
-        "message": "Kod 30 dakika geçerlidir ve yalnızca bir kez kullanılabilir.",
+        "message": (
+            "Kod 30 dakika geçerlidir ve yalnızca bir kez kullanılabilir."
+        ),
     }
 
 
@@ -126,9 +125,25 @@ def enroll_agent(
             detail="Bu cihaz kimliği başka bir tahtaya ait.",
         )
 
+    other_key_owner = (
+        db.query(Device)
+        .filter(
+            Device.public_key == request.public_key,
+            Device.id != device.id,
+        )
+        .first()
+    )
+
+    if other_key_owner:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu açık anahtar başka bir tahtaya kayıtlı.",
+        )
+
     token, token_hash = create_agent_token()
 
     device.device_id = incoming_device_id
+    device.public_key = request.public_key
     device.agent_token_hash = token_hash
     device.agent_version = request.agent_version
     device.enrollment_code_hash = None
@@ -141,5 +156,5 @@ def enroll_agent(
         "device_id": incoming_device_id,
         "board_name": device.board_name,
         "agent_token": token,
-        "message": "Tahta güvenli şekilde kaydedildi.",
+        "message": "Tahta kimliği ve açık anahtarı kaydedildi.",
     }
