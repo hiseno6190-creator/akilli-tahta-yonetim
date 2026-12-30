@@ -1,25 +1,31 @@
-
 from datetime import datetime, timezone
+
 from security import (
     verify_admin_token,
     create_agent_token,
     verify_agent_token,
 )
+
 from fastapi import FastAPI, Depends, HTTPException, status, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
+
 import sys
 import logging
 import os
+
 from pathlib import Path
 
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+
 import models
+
 from network_scanner import get_local_networks, scan_local_network
 from databases import Base, engine, get_db
 from models import Device
+
 from schemas import (
     DeviceCreate,
     DeviceUpdate,
@@ -31,7 +37,7 @@ from schemas import (
     NetworkScanRequest,
 )
 
-# Derlenmiş web panelinin bulunduğu klasör
+
 BUNDLE_DIR = Path(
     getattr(
         sys,
@@ -42,83 +48,65 @@ BUNDLE_DIR = Path(
 
 FRONTEND_DIR = BUNDLE_DIR / "dist"
 
-# Veritabanı tablolarını oluştur
+
+# Veritabanı tablolarını oluştur.
 Base.metadata.create_all(bind=engine)
 
-# Mevcut veritabanını güvenli şekilde güncelle
+
+# Eski veritabanlarını güncelle.
 device_columns = {
     column["name"]
     for column in inspect(engine).get_columns("devices")
 }
 
-if "agent_token_hash" not in device_columns:
-    with engine.begin() as connection:
-        connection.execute(
-            text(
-                "ALTER TABLE devices "
-                "ADD COLUMN agent_token_hash VARCHAR(64)"
-            )
-        )
+simple_columns = {
+    "agent_token_hash": "VARCHAR(64)",
+    "floor": "VARCHAR(50)",
+    "classroom": "VARCHAR(80)",
+    "telemetry": "JSON",
+    "device_id": "VARCHAR(36)",
+    "enrollment_code_hash": "VARCHAR(64)",
+    "enrollment_expires_at": "DATETIME",
+    "public_key": "VARCHAR(44)",
+}
 
-for column, length in (("floor", 50), ("classroom", 80)):
-    if column not in device_columns:
-        with engine.begin() as connection:
-            connection.execute(text(f"ALTER TABLE devices ADD COLUMN {column} VARCHAR({length})"))
-
-if "telemetry" not in device_columns:
-    with engine.begin() as connection:
-        connection.execute(text("ALTER TABLE devices ADD COLUMN telemetry JSON"))
-
-# Yeni cihaz kimliği alanını mevcut veritabanına ekle.
-if "device_id" not in device_columns:
-    with engine.begin() as connection:
-        connection.execute(
-            text(
-                "ALTER TABLE devices "
-                "ADD COLUMN device_id VARCHAR(36)"
-            )
-        )
-
-# Cihaz kimliklerinin birbirinden farklı olmasını sağla.
 with engine.begin() as connection:
+    for column_name, column_type in simple_columns.items():
+        if column_name not in device_columns:
+            connection.execute(
+                text(
+                    f"ALTER TABLE devices "
+                    f"ADD COLUMN {column_name} {column_type}"
+                )
+            )
+
     connection.execute(
         text(
             "CREATE UNIQUE INDEX IF NOT EXISTS "
             "ix_devices_device_id ON devices (device_id)"
         )
     )
-    # Ajan kayıt alanlarını mevcut veritabanlarına ekle.
-device_columns = {
-    column["name"]
-    for column in inspect(engine).get_columns("devices")
-}
 
-with engine.begin() as connection:
-    if "enrollment_code_hash" not in device_columns:
-        connection.execute(
-            text(
-                "ALTER TABLE devices "
-                "ADD COLUMN enrollment_code_hash VARCHAR(64)"
-            )
+    connection.execute(
+        text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS "
+            "ix_devices_public_key ON devices (public_key)"
         )
+    )
 
-    if "enrollment_expires_at" not in device_columns:
-        connection.execute(
-            text(
-                "ALTER TABLE devices "
-                "ADD COLUMN enrollment_expires_at DATETIME"
-            )
-        )
 
-# Veritabanı hazırlandıktan sonra kayıt yönlendiricisini yükle.
 from enrollment import router as enrollment_router
+
+
 app = FastAPI(
     title="Akıllı Tahta Yönetim Sistemi API",
     description="Okuldaki yetkili akıllı tahtaların yönetim sunucusu.",
     version="0.5.0",
 )
+
 app.include_router(enrollment_router)
-# Windows hata kayıt sistemi
+
+
 LOG_DIR = Path(os.getenv("APPDATA", str(Path.home())))
 LOG_DIR = LOG_DIR / "AkilliTahtaYonetim"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -130,7 +118,7 @@ logging.basicConfig(
     encoding="utf-8",
 )
 
-# Beklenmeyen API hatalarını dosyaya kaydet
+
 @app.exception_handler(Exception)
 async def beklenmeyen_hata(request: Request, exc: Exception):
     logging.exception(
@@ -146,7 +134,7 @@ async def beklenmeyen_hata(request: Request, exc: Exception):
         },
     )
 
-# Geliştirme aşamasında yerel arayüz bağlantısına izin ver.
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -180,7 +168,7 @@ def saglik_kontrolu():
         "sunucu": "aktif",
     }
 
-# Yerel ağları listele
+
 @app.get(
     "/network/interfaces",
     dependencies=[Depends(verify_admin_token)],
@@ -191,7 +179,6 @@ def aglari_listele():
     }
 
 
-# Seçilen yerel ağı tara
 @app.post(
     "/network/scan",
     dependencies=[Depends(verify_admin_token)],
@@ -204,7 +191,8 @@ def agi_tara(request: NetworkScanRequest):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(error),
         )
-# Kayıtlı tüm tahtaları listele
+
+
 @app.get(
     "/devices",
     response_model=list[DeviceResponse],
@@ -213,15 +201,22 @@ def agi_tara(request: NetworkScanRequest):
 def cihazlari_listele(db: Session = Depends(get_db)):
     devices = db.query(Device).order_by(Device.id).all()
     now = datetime.now(timezone.utc)
+
     for device in devices:
         seen = device.last_seen
+
         if seen is not None and seen.tzinfo is None:
             seen = seen.replace(tzinfo=timezone.utc)
-        device.status = "online" if seen and (now - seen).total_seconds() <= 180 else "offline"
+
+        device.status = (
+            "online"
+            if seen and (now - seen).total_seconds() <= 180
+            else "offline"
+        )
+
     return devices
 
 
-# Yeni tahta kaydet
 @app.post(
     "/devices",
     response_model=DeviceResponse,
@@ -262,7 +257,6 @@ def cihaz_kaydet(
     return yeni_cihaz
 
 
-# Kayıtlı tahta bilgilerini güncelle
 @app.put(
     "/devices/{device_id}",
     response_model=DeviceResponse,
@@ -309,7 +303,8 @@ def cihaz_guncelle(
     db.refresh(mevcut_cihaz)
 
     return mevcut_cihaz
-# Kayıtlı tahtaya özel ajan anahtarı oluştur
+
+
 @app.post(
     "/devices/{device_id}/agent-token",
     dependencies=[Depends(verify_admin_token)],
@@ -331,7 +326,6 @@ def ajan_anahtari_olustur(
         )
 
     token, token_hash = create_agent_token()
-
     cihaz.agent_token_hash = token_hash
 
     db.commit()
@@ -340,10 +334,10 @@ def ajan_anahtari_olustur(
         "device_id": cihaz.id,
         "board_name": cihaz.board_name,
         "agent_token": token,
-        "message": "Ajan anahtarı oluşturuldu. Bu anahtarı güvenli bir yere kaydedin.",
+        "message": "Ajan anahtarı oluşturuldu.",
     }
 
-# Tahta ajanından güvenli bağlantı bilgisi al
+
 @app.post("/agent/heartbeat")
 def ajan_baglanti_bildirimi(
     heartbeat: AgentHeartbeat,
@@ -410,8 +404,10 @@ def ajan_baglanti_bildirimi(
     cihaz.ip_address = heartbeat.ip_address
     cihaz.operating_system = heartbeat.operating_system
     cihaz.agent_version = heartbeat.agent_version
+
     if heartbeat.telemetry is not None:
         cihaz.telemetry = heartbeat.telemetry.model_dump()
+
     cihaz.status = "online"
     cihaz.last_seen = datetime.now(timezone.utc)
 
@@ -423,7 +419,8 @@ def ajan_baglanti_bildirimi(
         "device_id": gelen_device_id,
         "mesaj": "Tahta bağlantısı ve cihaz kimliği doğrulandı.",
     }
-# Tahta adlarının JSON yedeğini oluştur
+
+
 @app.get(
     "/devices/backup",
     response_model=DeviceBackup,
@@ -447,7 +444,6 @@ def cihaz_yedegi_olustur(db: Session = Depends(get_db)):
     )
 
 
-# MAC adreslerine göre tahta adlarını geri yükle
 @app.post(
     "/devices/restore",
     response_model=DeviceRestoreResult,
@@ -497,10 +493,13 @@ def cihaz_yedegini_yukle(
         not_found=bulunamayan,
         message="Yedek geri yükleme işlemi tamamlandı.",
     )
+
+
 from operations import router as operations_router
+
 app.include_router(operations_router)
 
-# Web panelinin statik dosyalarını sun
+
 if FRONTEND_DIR.exists():
     app.mount(
         "/",
