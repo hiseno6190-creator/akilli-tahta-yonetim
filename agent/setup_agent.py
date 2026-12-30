@@ -1,9 +1,7 @@
-
 import argparse
 import getpass
 import json
 import os
-import platform
 import subprocess
 import sys
 import urllib.error
@@ -114,6 +112,7 @@ def request_enrollment(
     payload = {
         "mac_address": identity["mac_address"],
         "device_id": identity["device_id"],
+        "public_key": identity["public_key"],
         "enrollment_code": enrollment_code,
         "agent_version": "1.7.0",
     }
@@ -326,8 +325,7 @@ def main():
 
             if not server_url:
                 raise RuntimeError(
-                    "20 saniye içinde uygun yönetim sunucusu bulunamadı. "
-                    "Sunucu adresini elle girebilir veya tekrar deneyebilirsiniz."
+                    "20 saniye içinde uygun yönetim sunucusu bulunamadı."
                 )
 
             print(f"Sunucu bulundu: {server_url}")
