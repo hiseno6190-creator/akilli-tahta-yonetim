@@ -103,6 +103,12 @@ class Telemetry(BaseModel):
     disk_gib: float = Field(ge=0)
     os_release: str = Field(max_length=200)
     ahenk: str | None = Field(default=None, max_length=40)
+    device_type: str | None = Field(default=None, max_length=40)
+    device_type_confidence: str | None = Field(default=None, max_length=20)
+    device_type_evidence: list[str] = Field(default_factory=list)
+    hardware_vendor: str | None = Field(default=None, max_length=120)
+    hardware_model: str | None = Field(default=None, max_length=120)
+    os_codename: str | None = Field(default=None, max_length=80)
 
     wol_supported: bool | None = None
     wol_enabled: bool | None = None
