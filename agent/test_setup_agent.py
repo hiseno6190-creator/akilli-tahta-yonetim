@@ -90,25 +90,49 @@ class SetupAgentTests(unittest.TestCase):
             with patch("agent.setup_agent.Path.is_file", return_value=False):
                 self.assertIsNone(find_ca_certificate())
 
-    def test_enrollment_request_does_not_require_code(self):
-        import json
+    def test_enrollment_request_signs_server_challenge_without_enrollment_code(self):
+        import base64
         from unittest.mock import MagicMock
-        response = MagicMock()
-        response.read.return_value = b'{"agent_token":"server-token"}'
-        response.__enter__.return_value = response
-        response.__exit__.return_value = None
-        with patch("agent.setup_agent.create_ssl_context", return_value=object()), \
-             patch("agent.setup_agent.open_url", return_value=response) as open_mock:
-            token = request_enrollment(
-                "https://server.local",
-                ca_certificate_path="/tmp/ca.crt",
-                public_key="A" * 43 + "=",
-            )
+        private_key = Ed25519PrivateKey.generate()
+        public_key = base64.b64encode(private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )).decode("ascii")
+        challenge = MagicMock()
+        challenge.read.return_value = b'{"challenge_id":"0123456789abcdef0123456789abcdef"}'
+        challenge.__enter__.return_value = challenge
+        challenge.__exit__.return_value = None
+        enrolled = MagicMock()
+        enrolled.read.return_value = b'{"agent_token":"server-token"}'
+        enrolled.__enter__.return_value = enrolled
+        enrolled.__exit__.return_value = None
+        with tempfile.TemporaryDirectory() as temp_dir:
+            key_path = Path(temp_dir) / "device.key"
+            key_path.write_bytes(private_key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.PKCS8,
+                encryption_algorithm=serialization.NoEncryption(),
+            ))
+            with patch("agent.setup_agent.create_ssl_context", return_value=object()), \
+                 patch("agent.setup_agent.open_url", side_effect=[challenge, enrolled]) as opened:
+                token = request_enrollment(
+                    "https://server.local", "/tmp/ca.crt", public_key,
+                    private_key_path=str(key_path),
+                )
         self.assertEqual(token, "server-token")
-        request = open_mock.call_args.args[0]
-        payload = json.loads(request.data.decode("utf-8"))
+        payload = json.loads(opened.call_args_list[1].args[0].data.decode("utf-8"))
         self.assertNotIn("enrollment_code", payload)
-        self.assertEqual(payload["public_key"], "A" * 43 + "=")
+        private_key.public_key().verify(
+            base64.b64decode(payload["signature"]),
+            (
+                "akilli-tahta-agent-enroll-v1\\n"
+                "0123456789abcdef0123456789abcdef\\n"
+                "AA:BB:CC:DD:EE:01\\n"
+                "test-device-id\\n"
+                "1.11.0\\n"
+                f"{public_key}"
+            ).encode("utf-8"),
+        )
 
     def test_bootstrap_retries_when_server_is_not_ready(self):
         expected = Path("/etc/akilli-tahta-agent/config.json")

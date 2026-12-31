@@ -1,8 +1,14 @@
+from datetime import datetime, timedelta
+import base64
+import secrets
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from databases import get_db
-from models import Device
+from models import Device, EnrollmentChallenge
 from security import (
     verify_admin_token,
     create_agent_token,
@@ -11,6 +17,35 @@ from enrollment_schemas import AgentEnrollmentRequest
 
 
 router = APIRouter()
+CHALLENGE_TTL_SECONDS = 120
+
+
+@router.get("/agent/enroll/challenge")
+def create_enrollment_challenge(db: Session = Depends(get_db)):
+    """Tek kullanımlık ve kısa ömürlü kayıt meydan okuması üretir."""
+    now = datetime.utcnow()
+    db.query(EnrollmentChallenge).filter(
+        EnrollmentChallenge.expires_at <= now
+    ).delete(synchronize_session=False)
+    challenge_id = secrets.token_urlsafe(32)
+    db.add(EnrollmentChallenge(
+        challenge_id=challenge_id,
+        expires_at=now + timedelta(seconds=CHALLENGE_TTL_SECONDS),
+        consumed=False,
+    ))
+    db.commit()
+    return {"challenge_id": challenge_id, "expires_in": CHALLENGE_TTL_SECONDS}
+
+
+def enrollment_signature_message(request):
+    return (
+        "akilli-tahta-agent-enroll-v1\\n"
+        f"{request.challenge_id}\\n"
+        f"{request.mac_address.upper()}\\n"
+        f"{request.device_id}\\n"
+        f"{request.agent_version}\\n"
+        f"{request.public_key}"
+    ).encode("utf-8")
 
 
 @router.post("/agent/enroll")
@@ -18,7 +53,31 @@ def enroll_agent(
     request: AgentEnrollmentRequest,
     db: Session = Depends(get_db),
 ):
-    """İmajdan açılan tahtayı MAC + cihaz kimliği + açık anahtarla otomatik kaydeder."""
+    """Cihaz özel anahtar sahipliğini doğrulayarak otomatik kayıt yapar."""
+    challenge = db.query(EnrollmentChallenge).filter(
+        EnrollmentChallenge.challenge_id == request.challenge_id
+    ).first()
+    now = datetime.utcnow()
+    if challenge is None or challenge.consumed or challenge.expires_at <= now:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Kayıt meydan okuması geçersiz, süresi dolmuş veya kullanılmış.",
+        )
+    challenge.consumed = True
+    db.commit()
+    try:
+        Ed25519PublicKey.from_public_bytes(
+            base64.b64decode(request.public_key, validate=True)
+        ).verify(
+            base64.b64decode(request.signature, validate=True),
+            enrollment_signature_message(request),
+        )
+    except (ValueError, InvalidSignature):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Cihaz özel anahtarına sahip olduğunu kanıtlayamadı.",
+        )
+
     device = (
         db.query(Device)
         .filter(Device.mac_address == request.mac_address)

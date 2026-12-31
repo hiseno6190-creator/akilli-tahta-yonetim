@@ -6,6 +6,7 @@ from sqlalchemy import (
     Integer,
     String,
     JSON,
+    Boolean,
 )
 
 from databases import Base
@@ -71,3 +72,10 @@ class Device(Base):
     @property
     def public_key_configured(self):
         return bool(self.public_key)
+
+
+class EnrollmentChallenge(Base):
+    __tablename__ = "agent_enrollment_challenges"
+    challenge_id = Column(String(64), primary_key=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    consumed = Column(Boolean, default=False, nullable=False)

@@ -132,6 +132,7 @@ def request_enrollment(
     server_url,
     ca_certificate_path=None,
     public_key=None,
+    private_key_path=None,
 ):
     ssl_context = create_ssl_context(
         server_url,
@@ -139,12 +140,44 @@ def request_enrollment(
     )
 
     identity = get_device_identity()
+    if not private_key_path or not Path(private_key_path).is_file():
+        raise RuntimeError("Cihaza özel imza anahtarı bulunamadı.")
+
+    challenge_request = urllib.request.Request(
+        server_url + "/agent/enroll/challenge",
+        headers={"Cache-Control": "no-cache"},
+        method="GET",
+    )
+    with open_url(challenge_request, timeout=20, ssl_context=ssl_context) as response:
+        challenge_result = json.loads(response.read().decode("utf-8"))
+    challenge_id = challenge_result.get("challenge_id")
+    if not isinstance(challenge_id, str) or len(challenge_id) < 32:
+        raise RuntimeError("Sunucu geçerli kayıt meydan okuması döndürmedi.")
+
+    agent_version = "1.11.0"
+    mac_address = identity["mac_address"].upper()
+    message = (
+        "akilli-tahta-agent-enroll-v1\\n"
+        f"{challenge_id}\\n"
+        f"{mac_address}\\n"
+        f"{identity['device_id']}\\n"
+        f"{agent_version}\\n"
+        f"{public_key}"
+    ).encode("utf-8")
+    private_key = serialization.load_pem_private_key(
+        Path(private_key_path).read_bytes(), password=None
+    )
+    if not isinstance(private_key, Ed25519PrivateKey):
+        raise RuntimeError("Cihaz imza anahtarı Ed25519 türünde değil.")
+    signature = base64.b64encode(private_key.sign(message)).decode("ascii")
 
     payload = {
-        "mac_address": identity["mac_address"],
+        "mac_address": mac_address,
         "device_id": identity["device_id"],
-        "agent_version": "1.11.0",
+        "agent_version": agent_version,
         "public_key": public_key,
+        "challenge_id": challenge_id,
+        "signature": signature,
     }
 
     body = json.dumps(payload).encode("utf-8")
@@ -335,6 +368,7 @@ def bootstrap_agent(server_url=None, config_directory=None):
         server_url,
         ca_certificate_path=ca_certificate_path,
         public_key=device_keys["public_key"],
+        private_key_path=device_keys["private_key_path"],
     )
 
     config_path = create_config(
@@ -442,6 +476,7 @@ def renew_agent_registration(server_url, ca_certificate_path, config_path):
         server_url,
         ca_certificate_path=ca_certificate_path,
         public_key=public_key,
+        private_key_path=private_key_path,
     )
     _save_agent_token(path, token)
     return token
