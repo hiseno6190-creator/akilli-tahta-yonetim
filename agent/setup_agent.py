@@ -9,17 +9,111 @@ import time
 import urllib.error
 import urllib.request
 
-from cryptography.hazmat.primitives import serialization
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.x509.oid import ExtendedKeyUsageOID
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from agent.discovery import discover_server
 from agent.identity import get_device_identity
 from agent.transport import create_ssl_context, open_url
 from agent.secure_bootstrap import ensure_ca_certificate, ensure_device_keypair
 
+
+from datetime import datetime, timedelta, timezone
+
+
+
+def agent_api_url(server_url):
+    """Ajan trafiğini yalnızca mTLS için ayrılmış 8001/TCP portuna yönlendir."""
+    parsed = urlsplit(validate_server_url(server_url))
+    host = parsed.hostname
+    api_port = 8001
+    if ":" in host:
+        netloc = f"[{host}]:{api_port}"
+    else:
+        netloc = f"{host}:{api_port}"
+    return urlunsplit((parsed.scheme, netloc, parsed.path.rstrip("/"), "", ""))
+
+
+def _write_client_certificate(path, certificate_pem):
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".tmp")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="ascii") as file:
+            file.write(certificate_pem)
+            if not certificate_pem.endswith("\n"):
+                file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        if os.name != "nt":
+            os.chmod(temporary, 0o600)
+        os.replace(temporary, target)
+    except Exception:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def validate_issued_client_certificate(
+    certificate_pem,
+    ca_certificate_path,
+    private_key_path,
+    device_id,
+    expected_serial,
+):
+    certificate = x509.load_pem_x509_certificate(certificate_pem.encode("ascii"))
+    ca_certificate = x509.load_pem_x509_certificate(Path(ca_certificate_path).read_bytes())
+    if certificate.issuer != ca_certificate.subject:
+        raise RuntimeError("İstemci sertifikasının CA vereni eşleşmiyor.")
+    ca_certificate.public_key().verify(
+        certificate.signature,
+        certificate.tbs_certificate_bytes,
+        padding.PKCS1v15(),
+        certificate.signature_hash_algorithm,
+    )
+    private_key = serialization.load_pem_private_key(Path(private_key_path).read_bytes(), password=None)
+    if certificate.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    ) != private_key.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    ):
+        raise RuntimeError("Sunucunun verdiği sertifika bu tahtanın özel anahtarına ait değil.")
+    eku = certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+    if ExtendedKeyUsageOID.CLIENT_AUTH not in eku:
+        raise RuntimeError("Sertifika istemci kimlik doğrulama yetkisi taşımıyor.")
+    san = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    expected_uri = f"urn:akilli-tahta:device:{device_id}"
+    if expected_uri not in san.get_values_for_type(x509.UniformResourceIdentifier):
+        raise RuntimeError("Sertifika farklı bir tahta kimliğine ait.")
+    if format(certificate.serial_number, "x") != expected_serial:
+        raise RuntimeError("Sertifika seri numarası sunucu yanıtıyla eşleşmiyor.")
+    now = datetime.now(timezone.utc)
+    if certificate.not_valid_before.replace(tzinfo=timezone.utc) > now:
+        raise RuntimeError("İstemci sertifikası henüz geçerli değil.")
+    if certificate.not_valid_after.replace(tzinfo=timezone.utc) <= now:
+        raise RuntimeError("İstemci sertifikasının süresi dolmuş.")
+    return certificate
+
+
+def client_certificate_needs_renewal(certificate_path, days=14):
+    path = Path(certificate_path or "")
+    if not path.is_file():
+        return True
+    try:
+        certificate = x509.load_pem_x509_certificate(path.read_bytes())
+        expires = certificate.not_valid_after.replace(tzinfo=timezone.utc)
+        return expires <= datetime.now(timezone.utc) + timedelta(days=days)
+    except (OSError, ValueError):
+        return True
 
 class BootstrapUnavailableError(RuntimeError):
     """İlk açılışta sunucu henüz bulunamadığında kullanılan geçici hata."""
@@ -133,6 +227,7 @@ def request_enrollment(
     ca_certificate_path=None,
     public_key=None,
     private_key_path=None,
+    client_certificate_path=None,
 ):
     ssl_context = create_ssl_context(
         server_url,
@@ -154,7 +249,7 @@ def request_enrollment(
     if not isinstance(challenge_id, str) or len(challenge_id) < 32:
         raise RuntimeError("Sunucu geçerli kayıt meydan okuması döndürmedi.")
 
-    agent_version = "1.11.0"
+    agent_version = "1.12.0"
     mac_address = identity["mac_address"].upper()
     message = (
         "akilli-tahta-agent-enroll-v1\\n"
@@ -213,12 +308,22 @@ def request_enrollment(
         ) from error
 
     token = result.get("agent_token")
-
+    certificate_pem = result.get("client_certificate")
+    certificate_serial = result.get("client_certificate_serial")
     if not isinstance(token, str) or not token:
-        raise RuntimeError(
-            "Sunucu geçerli ajan token'ı döndürmedi."
-        )
-
+        raise RuntimeError("Sunucu geçerli ajan token'ı döndürmedi.")
+    if not isinstance(certificate_pem, str) or "BEGIN CERTIFICATE" not in certificate_pem:
+        raise RuntimeError("Sunucu CA imzalı istemci sertifikası döndürmedi.")
+    if not client_certificate_path:
+        raise RuntimeError("İstemci sertifikasının kaydedileceği güvenli dosya yolu belirtilmedi.")
+    validate_issued_client_certificate(
+        certificate_pem,
+        ca_certificate_path,
+        private_key_path,
+        identity["device_id"],
+        certificate_serial,
+    )
+    _write_client_certificate(client_certificate_path, certificate_pem)
     return token
 
 
@@ -229,6 +334,7 @@ def create_config(
     interval=60,
     ca_certificate_path=None,
     device_private_key_path=None,
+    client_certificate_path=None,
 ):
     directory = Path(directory)
 
@@ -260,9 +366,12 @@ def create_config(
                 f"CA sertifikası bulunamadı: {certificate_path}"
             )
 
-        ca_certificate_path = str(
-            certificate_path.resolve()
-        )
+        ca_certificate_path = str(certificate_path.resolve())
+        if not device_private_key_path or not Path(device_private_key_path).is_file():
+            raise ValueError("HTTPS ajan kaydı için tahtaya özel özel anahtar zorunludur.")
+        if not client_certificate_path or not Path(client_certificate_path).is_file():
+            raise ValueError("HTTPS ajan kaydı için CA imzalı istemci sertifikası zorunludur.")
+        client_certificate_path = str(Path(client_certificate_path).resolve())
     else:
         ca_certificate_path = None
 
@@ -283,6 +392,7 @@ def create_config(
         "device_id": identity["device_id"],
         "ca_certificate_path": ca_certificate_path,
         "device_private_key_path": str(device_private_key_path) if device_private_key_path else None,
+        "client_certificate_path": str(client_certificate_path) if client_certificate_path else None,
     }
 
     descriptor = os.open(
@@ -364,11 +474,13 @@ def bootstrap_agent(server_url=None, config_directory=None):
     identity = get_device_identity()
     device_keys = ensure_device_keypair(key_directory, device_id=identity["device_id"])
 
+    client_certificate_path = key_directory / "device.crt"
     token = request_enrollment(
         server_url,
         ca_certificate_path=ca_certificate_path,
         public_key=device_keys["public_key"],
         private_key_path=device_keys["private_key_path"],
+        client_certificate_path=client_certificate_path,
     )
 
     config_path = create_config(
@@ -377,6 +489,7 @@ def bootstrap_agent(server_url=None, config_directory=None):
         token,
         ca_certificate_path=ca_certificate_path,
         device_private_key_path=device_keys["private_key_path"],
+        client_certificate_path=client_certificate_path,
     )
     return config_path
 
@@ -472,12 +585,15 @@ def renew_agent_registration(server_url, ca_certificate_path, config_path):
             "otomatik kayıt yenilenemedi."
         )
     public_key = _public_key_from_private_file(private_key_path)
+    client_certificate_path = config.get("client_certificate_path") or str(Path(private_key_path).with_name("device.crt"))
     token = request_enrollment(
         server_url,
         ca_certificate_path=ca_certificate_path,
         public_key=public_key,
         private_key_path=private_key_path,
+        client_certificate_path=client_certificate_path,
     )
+    config["client_certificate_path"] = client_certificate_path
     _save_agent_token(path, token)
     return token
 

@@ -53,7 +53,7 @@ jobs:
 
       - name: TLS sertifika kalıcılığı testleri
         working-directory: backend
-        run: pytest -v test_tls_certificate.py
+        run: pytest -v test_tls_certificate.py test_mtls_server.py
 
       - name: Ağ keşif motoru testleri
         working-directory: backend

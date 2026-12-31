@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import socket
+import ssl
 import subprocess
 import time
 import urllib.error
@@ -14,12 +15,15 @@ from urllib.parse import quote, urlencode, urlparse
 
 from agent.identity import get_device_identity
 from agent.discovery import discover_server
-from agent.setup_agent import validate_server_url
+from agent.setup_agent import (
+    validate_server_url, agent_api_url,
+    client_certificate_needs_renewal, renew_agent_registration,
+)
 from agent.telemetry import collect, get_operating_system_name
 from agent.transport import create_ssl_context, open_url
 
 
-AGENT_VERSION = "1.11.0"
+AGENT_VERSION = "1.12.0"
 DEFAULT_INTERVAL = 60
 REQUEST_TIMEOUT = 15
 MAX_RETRY_INTERVAL = 300
@@ -123,11 +127,22 @@ def load_config(config_path):
 
     server_url = validate_server_url(server_url)
 
-    # HTTPS için CA sertifikasını burada zorunlu olarak doğrula.
-    create_ssl_context(
-        server_url,
-        ca_certificate_path,
-    )
+    client_certificate_path = config.get("client_certificate_path")
+    device_private_key_path = config.get("device_private_key_path")
+    if urlparse(server_url).scheme == "https":
+        if not device_private_key_path or not Path(device_private_key_path).is_file():
+            raise ValueError("HTTPS ajan bağlantısı için tahtaya özel özel anahtar zorunludur.")
+        if not client_certificate_path:
+            client_certificate_path = str(Path(device_private_key_path).with_name("device.crt"))
+        if not client_certificate_needs_renewal(client_certificate_path):
+            create_ssl_context(
+                agent_api_url(server_url), ca_certificate_path,
+                client_certificate_path, device_private_key_path,
+            )
+        elif not ca_certificate_path or not Path(ca_certificate_path).is_file():
+            raise ValueError("Süresi dolmuş/eksik istemci sertifikası yenilenemiyor; güvenilir CA sertifikası bulunamadı.")
+    else:
+        create_ssl_context(server_url, ca_certificate_path)
 
     return {
         "server_url": server_url,
@@ -135,7 +150,8 @@ def load_config(config_path):
         "interval_seconds": interval,
         "device_id": current_device_id,
         "ca_certificate_path": ca_certificate_path,
-        "device_private_key_path": config.get("device_private_key_path"),
+        "device_private_key_path": device_private_key_path,
+        "client_certificate_path": client_certificate_path,
     }
 
 
@@ -505,98 +521,110 @@ def run_agent(config, config_path=None):
     token = config["agent_token"]
     interval = config["interval_seconds"]
     ca_certificate_path = config.get("ca_certificate_path")
+    client_certificate_path = config.get("client_certificate_path")
+    device_private_key_path = config.get("device_private_key_path")
+    api_url = agent_api_url(server_url)
 
-    ssl_context = create_ssl_context(
-        server_url,
-        ca_certificate_path,
-    )
+    def refresh_mtls_context():
+        nonlocal api_url, ssl_context
+        api_url = agent_api_url(server_url)
+        ssl_context = create_ssl_context(
+            api_url,
+            ca_certificate_path,
+            client_certificate_path,
+            device_private_key_path,
+        )
+
+    def renew_credentials():
+        nonlocal token
+        if not config_path:
+            raise RuntimeError("Sertifika yenilemek için ajan ayar dosyası yolu gerekli.")
+        token = renew_agent_registration(
+            server_url, ca_certificate_path, config_path
+        )
+        refresh_mtls_context()
+
+    if client_certificate_needs_renewal(client_certificate_path):
+        renew_credentials()
+    else:
+        ssl_context = create_ssl_context(
+            api_url,
+            ca_certificate_path,
+            client_certificate_path,
+            device_private_key_path,
+        )
 
     retry_interval = interval
     next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
+    next_certificate_check = time.monotonic() + 6 * 60 * 60
 
     logging.info("Akıllı Tahta Ajanı başlatıldı.")
     logging.info("Ajan sürümü: %s", AGENT_VERSION)
-    logging.info("Sunucu adresi: %s", server_url)
+    logging.info("Sunucu kayıt adresi: %s", server_url)
+    logging.info("mTLS ajan API adresi: %s", api_url)
 
     while True:
         now = time.monotonic()
+
+        if now >= next_certificate_check:
+            try:
+                if client_certificate_needs_renewal(client_certificate_path):
+                    renew_credentials()
+            except Exception:
+                logging.exception("İstemci sertifikası otomatik yenilenemedi.")
+            next_certificate_check = now + 6 * 60 * 60
+
         if now >= next_discovery_at:
             try:
-                server_url, ssl_context, _ = rediscover_server(
+                discovered_url, _, changed = rediscover_server(
                     server_url,
                     ca_certificate_path,
                     config_path=config_path,
                 )
+                if changed:
+                    server_url = discovered_url
+                    refresh_mtls_context()
+                    logging.info("Yeni okul sunucusu adresi mTLS bağlantısı için hazırlandı.")
             except Exception:
                 logging.exception(
-                    "Periyodik sunucu keşfi başarısız; mevcut güvenli adres korunuyor."
+                    "Periyodik sunucu keşfi başarısız; mevcut doğrulanmış sunucu korunuyor."
                 )
             next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
 
         try:
-            result = send_heartbeat(
-                server_url,
-                token,
-                ssl_context,
-            )
-
+            result = send_heartbeat(api_url, token, ssl_context)
             device_id = result.get("device_id")
-
             if device_id:
-                poll_operations(
-                    server_url,
-                    token,
-                    device_id,
-                    ssl_context,
-                )
-
+                poll_operations(api_url, token, device_id, ssl_context)
             retry_interval = interval
 
         except urllib.error.HTTPError as error:
-            logging.error(
-                "Sunucu HTTP hatası: %s",
-                error.code,
-            )
-
+            logging.error("mTLS sunucusu HTTP hatası: %s", error.code)
             if error.code in (401, 404) and config_path:
                 try:
-                    from agent.setup_agent import renew_agent_registration
-
-                    token = renew_agent_registration(
-                        server_url,
-                        ca_certificate_path,
-                        config_path,
-                    )
-                    logging.warning(
-                        "Tahta kaydı/token'ı aynı cihaza ait özel anahtarla otomatik yenilendi."
-                    )
+                    renew_credentials()
+                    logging.warning("Ajan token'ı ve mTLS istemci sertifikası yenilendi.")
                     retry_interval = interval
-                    next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
                     time.sleep(retry_interval)
                     continue
                 except Exception:
-                    logging.exception(
-                        "Otomatik cihaz kayıt yenilemesi başarısız oldu; mevcut kimlik korunuyor."
-                    )
+                    logging.exception("Otomatik kimlik/sertifika yenilemesi başarısız oldu.")
 
             if error.code not in (401, 403, 409):
                 try:
-                    server_url, ssl_context, changed = rediscover_server(
+                    discovered_url, _, changed = rediscover_server(
                         server_url,
                         ca_certificate_path,
                         config_path=config_path,
                     )
                     if changed:
+                        server_url = discovered_url
+                        refresh_mtls_context()
                         retry_interval = interval
                 except Exception:
-                    logging.exception(
-                        "HTTP hatası sonrası sunucu yeniden keşfedilemedi."
-                    )
+                    logging.exception("HTTP hatası sonrası okul sunucusu yeniden keşfedilemedi.")
 
-            retry_interval = min(
-                max(retry_interval * 2, interval),
-                MAX_RETRY_INTERVAL,
-            )
+            retry_interval = min(max(retry_interval * 2, interval), MAX_RETRY_INTERVAL)
             next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
 
         except (
@@ -606,41 +634,40 @@ def run_agent(config, config_path=None):
             OSError,
             ValueError,
         ) as error:
-            logging.error(
-                "Sunucu bağlantısı kurulamadı: %s",
-                error,
-            )
+            logging.error("mTLS okul sunucusu bağlantısı kurulamadı: %s", error)
+            reason = getattr(error, "reason", None)
+            if config_path and isinstance(reason, ssl.SSLError):
+                try:
+                    renew_credentials()
+                    logging.warning("TLS istemci sertifikası yenilendi; bağlantı yeniden denenecek.")
+                    retry_interval = interval
+                    time.sleep(retry_interval)
+                    continue
+                except Exception:
+                    logging.exception("mTLS sertifikası yenilenemedi veya sunucu kaydı engellendi.")
 
             try:
-                server_url, ssl_context, changed = rediscover_server(
+                discovered_url, _, changed = rediscover_server(
                     server_url,
                     ca_certificate_path,
                     config_path=config_path,
                 )
                 if changed:
+                    server_url = discovered_url
+                    refresh_mtls_context()
                     retry_interval = interval
             except Exception:
-                logging.exception(
-                    "Bağlantı kopması sonrası sunucu yeniden keşfedilemedi."
-                )
+                logging.exception("Bağlantı hatası sonrası okul sunucusu yeniden keşfedilemedi.")
 
-            retry_interval = min(
-                max(retry_interval * 2, interval),
-                MAX_RETRY_INTERVAL,
-            )
+            retry_interval = min(max(retry_interval * 2, interval), MAX_RETRY_INTERVAL)
             next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
 
         except Exception:
-            logging.exception(
-                "Ajan çalışırken beklenmeyen hata oluştu."
-            )
-
-            retry_interval = min(
-                max(retry_interval * 2, interval),
-                MAX_RETRY_INTERVAL,
-            )
+            logging.exception("Ajan çalışırken beklenmeyen hata oluştu.")
+            retry_interval = min(max(retry_interval * 2, interval), MAX_RETRY_INTERVAL)
 
         time.sleep(retry_interval)
+
 
 
 def main():

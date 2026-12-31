@@ -25,7 +25,7 @@ import models
 from network_scanner import get_local_networks, scan_local_network
 from pxe_network import get_pxe_network_status
 from databases import Base, engine, get_db
-from models import Device
+from models import Device, RevokedClientCertificate
 
 from schemas import (
     DeviceCreate,
@@ -69,6 +69,10 @@ simple_columns = {
     "enrollment_code_hash": "VARCHAR(64)",
     "enrollment_expires_at": "DATETIME",
     "public_key": "VARCHAR(44)",
+    "client_cert_serial": "VARCHAR(40)",
+    "client_cert_expires_at": "DATETIME",
+    "client_cert_revoked_at": "DATETIME",
+    "client_auth_blocked": "BOOLEAN NOT NULL DEFAULT 0",
 }
 
 with engine.begin() as connection:
@@ -141,6 +145,19 @@ async def beklenmeyen_hata(request: Request, exc: Exception):
     )
 
 
+@app.middleware("http")
+async def require_mtls_for_agent_traffic(request: Request, call_next):
+    path = request.url.path
+    bootstrap_paths = {"/agent/enroll/challenge", "/agent/enroll"}
+    if path.startswith("/agent/") and path not in bootstrap_paths:
+        if request.url.port != 8001:
+            return JSONResponse(
+                status_code=426,
+                content={"detail": "Ajan API trafiği istemci sertifikası zorunlu mTLS bağlantı noktasını kullanmalıdır."},
+            )
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -175,9 +192,11 @@ def saglik_kontrolu():
     }
 
 
-@app.get("/security/bootstrap/ca-certificate")
-def bootstrap_ca_certificate():
-    """TOFU ilk bağlantısı için yalnızca açık CA sertifikasını sunar."""
+@app.get(
+    "/security/ca-certificate",
+    dependencies=[Depends(verify_admin_token)],
+)
+def download_ca_certificate():
     if not CA_CERTIFICATE_PATH.is_file():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -189,14 +208,6 @@ def bootstrap_ca_certificate():
         filename="ca.crt",
         headers={"Cache-Control": "no-store"},
     )
-
-
-@app.get(
-    "/security/ca-certificate",
-    dependencies=[Depends(verify_admin_token)],
-)
-def download_ca_certificate():
-    return bootstrap_ca_certificate()
 
 
 @app.get(
@@ -375,6 +386,44 @@ def ajan_anahtari_olustur(
         "agent_token": token,
         "message": "Ajan anahtarı oluşturuldu.",
     }
+
+
+@app.post(
+    "/devices/{device_id}/revoke-client-certificate",
+    dependencies=[Depends(verify_admin_token)],
+)
+def revoke_device_client_certificate(device_id: int, db: Session = Depends(get_db)):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if device is None:
+        raise HTTPException(status_code=404, detail="Tahta bulunamadı.")
+    now = datetime.utcnow()
+    if device.client_cert_serial and not device.client_cert_revoked_at:
+        db.add(RevokedClientCertificate(
+            serial=device.client_cert_serial,
+            device_id=device.device_id or str(device.id),
+            revoked_at=now,
+        ))
+        device.client_cert_revoked_at = now
+    device.client_auth_blocked = True
+    device.agent_token_hash = None
+    db.commit()
+    from mtls_server import write_certificate_revocation_list
+    revoked = db.query(RevokedClientCertificate.serial, RevokedClientCertificate.revoked_at).all()
+    write_certificate_revocation_list(TLS_CONFIG_DIR, revoked)
+    return {"revoked": True, "device_id": device.device_id, "message": "Tahta sertifikası ve ajan erişim anahtarı iptal edildi."}
+
+
+@app.post(
+    "/devices/{device_id}/allow-client-certificate",
+    dependencies=[Depends(verify_admin_token)],
+)
+def allow_device_client_certificate(device_id: int, db: Session = Depends(get_db)):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if device is None:
+        raise HTTPException(status_code=404, detail="Tahta bulunamadı.")
+    device.client_auth_blocked = False
+    db.commit()
+    return {"allowed": True, "device_id": device.device_id, "message": "Tahta yeniden otomatik kayıt sertifikası alabilecek."}
 
 
 @app.post("/agent/heartbeat")

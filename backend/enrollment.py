@@ -1,6 +1,10 @@
+"""Challenge-signed automatic enrollment and per-board mTLS certificates."""
+
 from datetime import datetime, timedelta
 import base64
+import os
 import secrets
+from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -8,21 +12,22 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from databases import get_db
-from models import Device, EnrollmentChallenge
-from security import (
-    verify_admin_token,
-    create_agent_token,
-)
+from models import Device, EnrollmentChallenge, RevokedClientCertificate
+from security import create_agent_token
 from enrollment_schemas import AgentEnrollmentRequest
+from mtls_server import issue_device_certificate, write_certificate_revocation_list
 
 
 router = APIRouter()
 CHALLENGE_TTL_SECONDS = 120
 
 
+def tls_config_directory():
+    return Path(os.getenv("APPDATA", str(Path.home()))) / "AkilliTahtaYonetim"
+
+
 @router.get("/agent/enroll/challenge")
 def create_enrollment_challenge(db: Session = Depends(get_db)):
-    """Tek kullanımlık ve kısa ömürlü kayıt meydan okuması üretir."""
     now = datetime.utcnow()
     db.query(EnrollmentChallenge).filter(
         EnrollmentChallenge.expires_at <= now
@@ -49,13 +54,8 @@ def enrollment_signature_message(request):
 
 
 @router.post("/agent/enroll")
-def enroll_agent(
-    request: AgentEnrollmentRequest,
-    db: Session = Depends(get_db),
-):
-    """Cihaz özel anahtar sahipliğini doğrulayarak otomatik kayıt yapar."""
+def enroll_agent(request: AgentEnrollmentRequest, db: Session = Depends(get_db)):
     now = datetime.utcnow()
-    # Tek kullanımlılığı eşzamanlı isteklerde de garanti etmek için atomik tüket.
     consumed_count = (
         db.query(EnrollmentChallenge)
         .filter(
@@ -63,10 +63,7 @@ def enroll_agent(
             EnrollmentChallenge.consumed.is_(False),
             EnrollmentChallenge.expires_at > now,
         )
-        .update(
-            {EnrollmentChallenge.consumed: True},
-            synchronize_session=False,
-        )
+        .update({EnrollmentChallenge.consumed: True}, synchronize_session=False)
     )
     db.commit()
     if consumed_count != 1:
@@ -74,6 +71,7 @@ def enroll_agent(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Kayıt meydan okuması geçersiz, süresi dolmuş veya kullanılmış.",
         )
+
     try:
         Ed25519PublicKey.from_public_bytes(
             base64.b64decode(request.public_key, validate=True)
@@ -87,41 +85,25 @@ def enroll_agent(
             detail="Cihaz özel anahtarına sahip olduğunu kanıtlayamadı.",
         )
 
-    device = (
-        db.query(Device)
-        .filter(Device.mac_address == request.mac_address)
-        .first()
-    )
-
+    device = db.query(Device).filter(Device.mac_address == request.mac_address).first()
     incoming_device_id = str(request.device_id)
 
-    other_public_key = (
-        db.query(Device)
-        .filter(
-            Device.public_key == request.public_key,
-            Device.mac_address != request.mac_address,
-        )
-        .first()
-    )
-    if other_public_key:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Bu açık anahtar başka bir tahtaya kayıtlı.",
-        )
+    if device is not None and device.client_auth_blocked:
+        raise HTTPException(403, "Bu tahta için istemci sertifikası yönetici tarafından iptal edilmiş.")
 
-    other_device = (
-        db.query(Device)
-        .filter(
-            Device.device_id == incoming_device_id,
-            Device.mac_address != request.mac_address,
-        )
-        .first()
-    )
+    other_public_key = db.query(Device).filter(
+        Device.public_key == request.public_key,
+        Device.mac_address != request.mac_address,
+    ).first()
+    if other_public_key:
+        raise HTTPException(409, "Bu açık anahtar başka bir tahtaya kayıtlı.")
+
+    other_device = db.query(Device).filter(
+        Device.device_id == incoming_device_id,
+        Device.mac_address != request.mac_address,
+    ).first()
     if other_device:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Bu cihaz kimliği başka bir tahtaya ait.",
-        )
+        raise HTTPException(409, "Bu cihaz kimliği başka bir tahtaya ait.")
 
     if device is None:
         suffix = request.mac_address.replace(":", "")[-6:]
@@ -133,35 +115,50 @@ def enroll_agent(
         db.add(device)
         db.flush()
 
-    # Kayıtlı bir fiziksel tahtanın kimliği veya anahtarı sessizce
-    # başka bir kimlikle değiştirilemez. Aynı anahtarla tekrar kayıt
-    # yapılması (ör. config kaybı) token yenilemesine izin verir.
     if device.device_id and device.device_id != incoming_device_id:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Bu MAC adresi daha önce farklı cihaz kimliğiyle kaydedilmiş.",
-        )
+        raise HTTPException(409, "Bu MAC adresi farklı cihaz kimliğiyle kaydedilmiş.")
     if device.public_key and device.public_key != request.public_key:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Bu tahtanın kayıtlı açık anahtarı değişmiş; otomatik değiştirme reddedildi.",
-        )
+        raise HTTPException(409, "Bu tahtanın kayıtlı açık anahtarı değişmiş; otomatik değiştirme reddedildi.")
+
+    tls_dir = tls_config_directory()
+    certificate = issue_device_certificate(
+        tls_dir, incoming_device_id, request.public_key
+    )
+    if device.client_cert_serial and not device.client_cert_revoked_at:
+        db.add(RevokedClientCertificate(
+            serial=device.client_cert_serial,
+            device_id=incoming_device_id,
+            revoked_at=now,
+        ))
 
     token, token_hash = create_agent_token()
     device.device_id = incoming_device_id
     device.public_key = request.public_key
+    device.client_cert_serial = certificate["serial"]
+    device.client_cert_expires_at = datetime.fromisoformat(
+        certificate["expires_at"]
+    ).replace(tzinfo=None)
+    device.client_cert_revoked_at = None
     device.agent_token_hash = token_hash
     device.agent_version = request.agent_version
     device.enrollment_code_hash = None
     device.enrollment_expires_at = None
     device.status = "offline"
-
     db.commit()
     db.refresh(device)
+
+    revoked_rows = db.query(
+        RevokedClientCertificate.serial,
+        RevokedClientCertificate.revoked_at,
+    ).all()
+    write_certificate_revocation_list(tls_dir, revoked_rows)
 
     return {
         "device_id": incoming_device_id,
         "board_name": device.board_name,
         "agent_token": token,
-        "message": "Tahta otomatik kaydedildi; ajan token'ı oluşturuldu.",
+        "client_certificate": certificate["certificate"],
+        "client_certificate_serial": certificate["serial"],
+        "client_certificate_expires_at": certificate["expires_at"],
+        "message": "Tahta kaydedildi; cihaza özel CA imzalı mTLS sertifikası verildi.",
     }

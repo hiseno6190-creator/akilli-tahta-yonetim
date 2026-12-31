@@ -61,6 +61,11 @@ class Device(Base):
 
     telemetry = Column(JSON, nullable=True)
 
+    client_cert_serial = Column(String(40), nullable=True, index=True)
+    client_cert_expires_at = Column(DateTime, nullable=True)
+    client_cert_revoked_at = Column(DateTime, nullable=True)
+    client_auth_blocked = Column(Boolean, default=False, nullable=False)
+
     @property
     def agent_configured(self):
         return bool(self.agent_token_hash)
@@ -79,3 +84,12 @@ class EnrollmentChallenge(Base):
     challenge_id = Column(String(64), primary_key=True)
     expires_at = Column(DateTime, nullable=False, index=True)
     consumed = Column(Boolean, default=False, nullable=False)
+
+
+class RevokedClientCertificate(Base):
+    __tablename__ = "revoked_client_certificates"
+
+    id = Column(Integer, primary_key=True)
+    serial = Column(String(40), unique=True, nullable=False, index=True)
+    device_id = Column(String(36), nullable=False, index=True)
+    revoked_at = Column(DateTime, nullable=False)

@@ -20,3 +20,13 @@ Açık `ca.crt` gizli değildir; ancak hangi CA'ya güvenileceğini belirlediği
 ## Kapsam ve kalan işler
 
 Sunucunun IP adresi değiştiğinde sunucu sertifikası aynı CA tarafından yeni IP SAN değerleriyle yenilenebilir; tahtaların güvendiği CA değişmez. CA'nın kendisini değiştirme, eski CA'yı iptal etme ve tahtalara kontrollü CA geçişi henüz bu değişikliğin kapsamında değildir. Bu işlem tamamlanana kadar CA dosyasını otomatik değiştirmeyin.
+
+
+## Okul sunucusu ve tahta ajanı kimlik doğrulaması
+
+- İlk güven kökü, Pardus kurulum/imaj paketine güvenilir kanaldan yerleştirilen okul CA sertifikasıdır. Ajan, ağdan indirilen CA sertifikasına güvenmez.
+- CA özel anahtarı yalnızca okulun Windows yönetim sunucusunda kalır. Tahta başına ayrı Ed25519 özel anahtarı üretilir; sunucuya yalnızca açık anahtar gönderilir.
+- İlk kayıt meydan okuması tek kullanımlık ve kısa ömürlüdür. İstemci sertifikası yalnızca imza kanıtı doğrulandıktan sonra verilir.
+- Ajan trafiği 8001/TCP mTLS portunda istemci sertifikası olmadan kabul edilmez. 8000/TCP yalnızca ilk kayıt/sertifika yenileme ve yönetim paneli için kullanılır; diğer ajan API çağrıları burada reddedilir.
+- Sertifika iptaliyle beraber ajan token'ı da iptal edilir. İptal listesi mTLS TLS bağlamına sunucu açılışında yüklenir.
+- Bir okul CA sertifikası değişirse tahtalara yeni CA güven kökü güvenilir kurulum kanalıyla dağıtılmalıdır. Otomatik, doğrulanmamış CA değiştirme yapılmaz.

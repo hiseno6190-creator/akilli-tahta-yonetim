@@ -94,3 +94,15 @@ Yeni: seçili cihazlar için Wake-on-LAN, kapatma, yeniden başlatma ve kalıcı
 LAN için Windows EXE başlatılmadan önce `AKILLI_TAHTA_TLS_CERT` ve `AKILLI_TAHTA_TLS_KEY` ortam değişkenlerini güvenilir PEM sertifika ve anahtar yollarına ayarlayın. `AKILLI_TAHTA_LOCAL_URL` sertifikaya uyan HTTPS adresi olmalıdır. İstemciler sertifika otoritesine güvenmelidir. Sertifikasız varsayılan çalışma yalnızca loopback üzerindedir. Güvenlik duvarında yalnızca yetkili okul ağını açın.
 
 Henüz tamamlanmayanlar: canlı ekran, uzaktan destek, duyuru, dosya/yazılım dağıtımı, ajan güncellemesi, zamanlanmış açma, ATimage entegrasyonu, ayrıntılı rol yönetimi, otomatik yedekleme. Windows ve fiziksel Pardus testleri yapılmadı. Bu sürüm kararlı v1.0 değildir.
+
+
+## Ajan kimlik doğrulaması ve mTLS
+
+- İlk bağlantıda tahta, okul sunucusunun CA sertifikasını yalnızca güvenilir kurulum/imaj paketinden alır. CA sertifikası ağ üzerinden indirilerek ilk güven oluşturulmaz; eski herkese açık `/security/bootstrap/ca-certificate` uç noktası kaldırılmıştır.
+- Her fiziksel tahta ilk açılışında kendi Ed25519 özel/açık anahtar çiftini üretir. Özel anahtar tahtadan çıkmaz ve ortak Pardus imajına gömülmez.
+- Tahta, sunucunun CA ile doğrulanan HTTPS bağlantısı üzerinden tek kullanımlık kayıt meydan okumasını imzalar. Sunucu imzayı doğruladıktan sonra tahtanın açık anahtarına bağlı, cihaz kimliği SAN alanında bulunan 90 günlük istemci sertifikası verir.
+- Yönetim paneli HTTPS için TCP 8000'i kullanır. Ajan API'si yalnızca istemci sertifikasının zorunlu olduğu mTLS TCP 8001 üzerinden çalışır. Ajan keşif duyurusundan 8000 numaralı kayıt adresini bulur ve mTLS API için 8001 numaralı porta geçer.
+- İstemci sertifikaları 14 gün kala otomatik yenilenir. Yenilemede eski sertifika iptal listesine eklenir; yönetici iptal işlemi ajan token'ını da geçersiz kılar. İptal listesi sunucu başlatılırken TLS doğrulamasına yüklenir.
+- Pardus kurulum paketi hazırlanırken okul sunucusunun yalnızca açık `ca.crt` dosyası güvenilir kanaldan alınarak imaj/kurulum paketine eklenmelidir. `ca.key` ve `server.key` hiçbir koşulda tahtalara kopyalanmaz.
+
+**Kurulum notu:** Windows sunucuda 8001/TCP için Özel ağ profiline güvenlik duvarı kuralı eklenir. Okulun Pardus imajında `ca.crt` bulunmuyorsa ajan güvenlik nedeniyle ilk kaydı başlatmaz.

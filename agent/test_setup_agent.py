@@ -5,7 +5,12 @@ import stat
 import tempfile
 import unittest
 
-from cryptography.hazmat.primitives import serialization
+from datetime import datetime, timedelta, timezone
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from pathlib import Path
@@ -20,6 +25,7 @@ from agent.setup_agent import (
     validate_server_url,
     prepare_existing_config,
     find_ca_certificate,
+    agent_api_url,
 )
 
 
@@ -38,12 +44,72 @@ class SetupAgentTests(unittest.TestCase):
         self.addCleanup(self.identity_patcher.stop)
 
     def create_test_ca(self, directory):
-        ca_path = Path(directory) / "ca.crt"
-        ca_path.write_text(
-            "TEST CA CERTIFICATE",
-            encoding="utf-8",
+        directory = Path(directory)
+        ca_path = directory / "ca.crt"
+        ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test School CA")])
+        now = datetime.now(timezone.utc)
+        ca_cert = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(subject)
+            .public_key(ca_key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=2))
+            .not_valid_after(now + timedelta(days=3650))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(
+                x509.KeyUsage(
+                    digital_signature=True, content_commitment=False,
+                    key_encipherment=False, data_encipherment=False,
+                    key_agreement=False, key_cert_sign=True, crl_sign=True,
+                    encipher_only=False, decipher_only=False,
+                ), critical=True,
+            )
+            .sign(ca_key, hashes.SHA256())
         )
+        ca_path.write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
+        (directory / "ca.key").write_bytes(ca_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ))
         return str(ca_path)
+
+    def create_test_client_certificate(self, directory, private_key, device_id="test-device-id"):
+        directory = Path(directory)
+        ca_cert = x509.load_pem_x509_certificate((directory / "ca.crt").read_bytes())
+        ca_key = serialization.load_pem_private_key((directory / "ca.key").read_bytes(), password=None)
+        now = datetime.now(timezone.utc)
+        certificate = (
+            x509.CertificateBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, device_id)]))
+            .issuer_name(ca_cert.subject)
+            .public_key(private_key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=2))
+            .not_valid_after(now + timedelta(days=90))
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=True)
+            .add_extension(x509.SubjectAlternativeName([
+                x509.UniformResourceIdentifier(f"urn:akilli-tahta:device:{device_id}")
+            ]), critical=False)
+            .sign(ca_key, hashes.SHA256())
+        )
+        return certificate.public_bytes(serialization.Encoding.PEM).decode("ascii"), format(certificate.serial_number, "x")
+
+    def create_test_key_and_cert_files(self, directory):
+        private_key = Ed25519PrivateKey.generate()
+        private_path = Path(directory) / "device.key"
+        private_path.write_bytes(private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ))
+        certificate_path = Path(directory) / "device.crt"
+        certificate_path.write_text("test certificate", encoding="ascii")
+        return str(private_path), str(certificate_path)
+
 
     def test_device_keypair_is_unique_and_private(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -103,21 +169,29 @@ class SetupAgentTests(unittest.TestCase):
         challenge.__enter__.return_value = challenge
         challenge.__exit__.return_value = None
         enrolled = MagicMock()
-        enrolled.read.return_value = b'{"agent_token":"server-token"}'
         enrolled.__enter__.return_value = enrolled
         enrolled.__exit__.return_value = None
         with tempfile.TemporaryDirectory() as temp_dir:
+            ca_path = self.create_test_ca(temp_dir)
+            cert_pem, cert_serial = self.create_test_client_certificate(temp_dir, private_key)
+            enrolled.read.return_value = json.dumps({
+                "agent_token": "server-token",
+                "client_certificate": cert_pem,
+                "client_certificate_serial": cert_serial,
+            }).encode("utf-8")
             key_path = Path(temp_dir) / "device.key"
             key_path.write_bytes(private_key.private_bytes(
                 encoding=serialization.Encoding.PEM,
                 format=serialization.PrivateFormat.PKCS8,
                 encryption_algorithm=serialization.NoEncryption(),
             ))
+            cert_path = Path(temp_dir) / "device.crt"
             with patch("agent.setup_agent.create_ssl_context", return_value=object()), \
                  patch("agent.setup_agent.open_url", side_effect=[challenge, enrolled]) as opened:
                 token = request_enrollment(
-                    "https://server.local", "/tmp/ca.crt", public_key,
+                    "https://server.local", ca_path, public_key,
                     private_key_path=str(key_path),
+                    client_certificate_path=str(cert_path),
                 )
         self.assertEqual(token, "server-token")
         payload = json.loads(opened.call_args_list[1].args[0].data.decode("utf-8"))
@@ -129,7 +203,7 @@ class SetupAgentTests(unittest.TestCase):
                 "0123456789abcdef0123456789abcdef\\n"
                 "AA:BB:CC:DD:EE:01\\n"
                 "test-device-id\\n"
-                "1.11.0\\n"
+                "1.12.0\\n"
                 f"{public_key}"
             ).encode("utf-8"),
         )
@@ -194,6 +268,11 @@ class SetupAgentTests(unittest.TestCase):
                              )
                          ).decode("ascii"))
 
+
+    def test_agent_api_url_uses_dedicated_mtls_port(self):
+        self.assertEqual(agent_api_url("https://192.168.7.253:8000"), "https://192.168.7.253:8001")
+        self.assertEqual(agent_api_url("https://school.example"), "https://school.example:8001")
+
     def test_accepts_https_server(self):
         result = validate_server_url(
             "https://example.com/"
@@ -236,12 +315,15 @@ class SetupAgentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             ca_path = self.create_test_ca(temp_dir)
 
+            private_path, cert_path = self.create_test_key_and_cert_files(temp_dir)
             config_path = create_config(
                 temp_dir,
                 "https://example.com",
                 "test-secret-token",
                 60,
                 ca_path,
+                private_path,
+                cert_path,
             )
 
             self.assertTrue(config_path.exists())
@@ -333,12 +415,15 @@ class SetupAgentTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
+            private_path, cert_path = self.create_test_key_and_cert_files(temp_dir)
             with self.assertRaises(FileExistsError):
                 create_config(
                     temp_dir,
                     "https://example.com",
                     "test-token",
                     ca_certificate_path=ca_path,
+                    device_private_key_path=private_path,
+                    client_certificate_path=cert_path,
                 )
 
             self.assertEqual(
@@ -429,11 +514,14 @@ class SetupAgentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             ca_path = self.create_test_ca(temp_dir)
 
+            private_path, cert_path = self.create_test_key_and_cert_files(temp_dir)
             config_path = create_config(
                 temp_dir,
                 "https://example.com",
                 "test-token",
                 ca_certificate_path=ca_path,
+                device_private_key_path=private_path,
+                client_certificate_path=cert_path,
             )
 
             directory_mode = stat.S_IMODE(

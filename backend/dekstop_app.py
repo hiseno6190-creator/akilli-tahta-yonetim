@@ -56,6 +56,12 @@ import main
 
 from server_discovery import ServerDiscoveryBroadcaster
 from tls_certificate import ensure_tls_certificate
+from mtls_server import create_mtls_server_context, write_certificate_revocation_list
+from databases import SessionLocal
+from models import RevokedClientCertificate
+from mtls_server import create_mtls_server_context, write_certificate_revocation_list
+from databases import SessionLocal
+from models import RevokedClientCertificate
 
 
 def trust_local_ca_windows(certificate_path, parent):
@@ -117,6 +123,12 @@ def trust_local_ca_windows(certificate_path, parent):
 
 
 tls_files = ensure_tls_certificate(CONFIG_DIR)
+with SessionLocal() as db:
+    revoked_rows = db.query(RevokedClientCertificate.serial, RevokedClientCertificate.revoked_at).all()
+write_certificate_revocation_list(CONFIG_DIR, revoked_rows)
+with SessionLocal() as db:
+    revoked_rows = db.query(RevokedClientCertificate.serial, RevokedClientCertificate.revoked_at).all()
+write_certificate_revocation_list(CONFIG_DIR, revoked_rows)
 
 server = uvicorn.Server(
     uvicorn.Config(
@@ -135,6 +147,65 @@ server_thread = threading.Thread(
     daemon=True,
 )
 server_thread.start()
+
+agent_server = uvicorn.Server(
+    uvicorn.Config(
+        main.app,
+        host="0.0.0.0",
+        port=8001,
+        ssl_context_factory=lambda config, default_factory: create_mtls_server_context(
+            CONFIG_DIR,
+            tls_files["certificate"],
+            tls_files["private_key"],
+        ),
+        log_level="warning",
+        log_config=None,
+    )
+)
+agent_server_thread = threading.Thread(target=agent_server.run, daemon=True)
+agent_server_thread.start()
+
+# Tahta ajanları için ayrı ve zorunlu istemci sertifikalı TLS bağlantı noktası.
+agent_server = uvicorn.Server(
+    uvicorn.Config(
+        main.app,
+        host="0.0.0.0",
+        port=8001,
+        ssl_context_factory=lambda config, default_factory: create_mtls_server_context(
+            CONFIG_DIR,
+            tls_files["certificate"],
+            tls_files["private_key"],
+        ),
+        log_level="warning",
+        log_config=None,
+    )
+)
+agent_server_thread = threading.Thread(target=agent_server.run, daemon=True)
+agent_server_thread.start()
+
+agent_server_ready = False
+for _ in range(60):
+    if agent_server.started:
+        agent_server_ready = True
+        break
+    time.sleep(0.5)
+
+# Windows Güvenlik Duvarı'nda mTLS portuna yerel ağ erişimi için izin iste.
+if os.name == "nt":
+    firewall = subprocess.run(
+        [
+            "netsh", "advfirewall", "firewall", "add", "rule",
+            "name=AkilliTahtaYonetim-mTLS",
+            "dir=in", "action=allow", "protocol=TCP",
+            "localport=8001", "profile=any", "remoteip=localsubnet",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if firewall.returncode != 0:
+        print("UYARI: Windows Güvenlik Duvarı 8001/TCP kuralı eklenemedi.")
 
 local_url = "https://localhost:8000"
 
@@ -160,7 +231,7 @@ for _ in range(60):
 
 discovery_service = None
 
-if server_ready:
+if server_ready and agent_server_ready:
     discovery_service = ServerDiscoveryBroadcaster(
         port=8000,
         interval=5,
@@ -176,9 +247,9 @@ root.resizable(False, False)
 trust_status = trust_local_ca_windows(
     tls_files["ca_certificate"],
     root,
-) if server_ready else "HTTPS sunucusu başlatılamadı."
+) if server_ready and agent_server_ready else "HTTPS veya mTLS ajan sunucusu başlatılamadı."
 
-if server_ready:
+if server_ready and agent_server_ready:
     webbrowser.open(local_url)
 
     tk.Label(
@@ -192,6 +263,7 @@ if server_ready:
         text=(
             "Güvenli HTTPS sunucusu çalışıyor.\n"
             "Yerel ağ keşif sinyali yayınlanıyor.\n"
+            "Tahta ajanları için mTLS bağlantı noktası: 8001\n"
             "Sertifika dosyası:\n"
             f"{tls_files['ca_certificate']}\n"
             f"{trust_status}\n"
@@ -205,13 +277,13 @@ if server_ready:
 else:
     tk.Label(
         root,
-        text="Güvenli sunucu başlatılamadı.",
+        text="Güvenli HTTPS/mTLS sunucusu başlatılamadı.",
         font=("Arial", 12, "bold"),
     ).pack(pady=20)
 
     messagebox.showerror(
         "Başlatma hatası",
-        "HTTPS sunucusu başlatılamadı.",
+        "HTTPS veya mTLS ajan sunucusu başlatılamadı.",
     )
 
 
@@ -220,6 +292,7 @@ def close_app():
         discovery_service.stop()
 
     server.should_exit = True
+    agent_server.should_exit = True
     root.destroy()
 
 
