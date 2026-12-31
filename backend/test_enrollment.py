@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta, timezone
-import base64
 import uuid
 
 from fastapi.testclient import TestClient
@@ -47,11 +46,6 @@ def setup_client(monkeypatch):
     return TestClient(app)
 
 
-def make_public_key(seed):
-    raw = bytes([seed]) * 32
-    return base64.b64encode(raw).decode("ascii")
-
-
 def create_board(client, mac, name):
     response = client.post(
         "/devices",
@@ -76,7 +70,16 @@ def create_code(client, board_id):
     return response.json()["enrollment_code"]
 
 
-def test_enrollment_saves_public_key_and_code_is_single_use(monkeypatch):
+def make_payload(mac, code):
+    return {
+        "mac_address": mac,
+        "device_id": str(uuid.uuid4()),
+        "enrollment_code": code,
+        "agent_version": "1.7.0",
+    }
+
+
+def test_enrollment_issues_token_and_code_is_single_use(monkeypatch):
     client = setup_client(monkeypatch)
 
     board_id = create_board(
@@ -86,24 +89,26 @@ def test_enrollment_saves_public_key_and_code_is_single_use(monkeypatch):
     )
 
     code = create_code(client, board_id)
-    public_key = make_public_key(1)
 
-    payload = {
-        "mac_address": "AA:BB:CC:DD:EE:71",
-        "device_id": str(uuid.uuid4()),
-        "public_key": public_key,
-        "enrollment_code": code,
-        "agent_version": "1.7.0",
-    }
+    payload = make_payload(
+        "AA:BB:CC:DD:EE:71",
+        code,
+    )
 
     first = client.post("/agent/enroll", json=payload)
 
     assert first.status_code == 200
     assert first.json()["agent_token"]
+    assert first.json()["device_id"] == payload["device_id"]
 
     with TestingSessionLocal() as db:
         device = db.query(Device).filter_by(id=board_id).first()
-        assert device.public_key == public_key
+
+        assert device.device_id == payload["device_id"]
+        assert device.agent_token_hash
+        assert device.agent_token_hash != first.json()["agent_token"]
+        assert device.enrollment_code_hash is None
+        assert device.enrollment_expires_at is None
 
     second = client.post("/agent/enroll", json=payload)
     assert second.status_code == 403
@@ -122,13 +127,10 @@ def test_enrollment_rejects_wrong_mac(monkeypatch):
 
     response = client.post(
         "/agent/enroll",
-        json={
-            "mac_address": "AA:BB:CC:DD:EE:73",
-            "device_id": str(uuid.uuid4()),
-            "public_key": make_public_key(2),
-            "enrollment_code": code,
-            "agent_version": "1.7.0",
-        },
+        json=make_payload(
+            "AA:BB:CC:DD:EE:73",
+            code,
+        ),
     )
 
     assert response.status_code == 404
@@ -154,19 +156,16 @@ def test_enrollment_rejects_expired_code(monkeypatch):
 
     response = client.post(
         "/agent/enroll",
-        json={
-            "mac_address": "AA:BB:CC:DD:EE:74",
-            "device_id": str(uuid.uuid4()),
-            "public_key": make_public_key(3),
-            "enrollment_code": code,
-            "agent_version": "1.7.0",
-        },
+        json=make_payload(
+            "AA:BB:CC:DD:EE:74",
+            code,
+        ),
     )
 
     assert response.status_code == 410
 
 
-def test_same_public_key_cannot_be_registered_to_two_boards(monkeypatch):
+def test_same_device_id_cannot_be_registered_to_two_boards(monkeypatch):
     client = setup_client(monkeypatch)
 
     first_board = create_board(
@@ -181,53 +180,73 @@ def test_same_public_key_cannot_be_registered_to_two_boards(monkeypatch):
         "İkinci Tahta",
     )
 
-    shared_key = make_public_key(4)
+    shared_device_id = str(uuid.uuid4())
+
+    first_payload = make_payload(
+        "AA:BB:CC:DD:EE:75",
+        create_code(client, first_board),
+    )
+    first_payload["device_id"] = shared_device_id
 
     first_response = client.post(
         "/agent/enroll",
-        json={
-            "mac_address": "AA:BB:CC:DD:EE:75",
-            "device_id": str(uuid.uuid4()),
-            "public_key": shared_key,
-            "enrollment_code": create_code(client, first_board),
-            "agent_version": "1.7.0",
-        },
+        json=first_payload,
     )
 
     assert first_response.status_code == 200
 
+    second_payload = make_payload(
+        "AA:BB:CC:DD:EE:76",
+        create_code(client, second_board),
+    )
+    second_payload["device_id"] = shared_device_id
+
     second_response = client.post(
         "/agent/enroll",
-        json={
-            "mac_address": "AA:BB:CC:DD:EE:76",
-            "device_id": str(uuid.uuid4()),
-            "public_key": shared_key,
-            "enrollment_code": create_code(client, second_board),
-            "agent_version": "1.7.0",
-        },
+        json=second_payload,
     )
 
     assert second_response.status_code == 409
 
 
-def test_enrollment_rejects_invalid_public_key(monkeypatch):
+def test_enrollment_rejects_invalid_mac(monkeypatch):
     client = setup_client(monkeypatch)
 
     board_id = create_board(
         client,
         "AA:BB:CC:DD:EE:77",
-        "Anahtar Test Tahtası",
+        "MAC Biçim Testi",
     )
 
     response = client.post(
         "/agent/enroll",
-        json={
-            "mac_address": "AA:BB:CC:DD:EE:77",
-            "device_id": str(uuid.uuid4()),
-            "public_key": "invalid",
-            "enrollment_code": create_code(client, board_id),
-            "agent_version": "1.7.0",
-        },
+        json=make_payload(
+            "invalid-mac",
+            create_code(client, board_id),
+        ),
     )
 
     assert response.status_code == 422
+
+
+def test_enrollment_does_not_require_public_key(monkeypatch):
+    client = setup_client(monkeypatch)
+
+    board_id = create_board(
+        client,
+        "AA:BB:CC:DD:EE:78",
+        "Anahtarsız Kayıt Testi",
+    )
+
+    payload = make_payload(
+        "AA:BB:CC:DD:EE:78",
+        create_code(client, board_id),
+    )
+
+    response = client.post(
+        "/agent/enroll",
+        json=payload,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["agent_token"]
