@@ -1,6 +1,3 @@
-from datetime import datetime, timedelta, timezone
-import secrets
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -9,52 +6,11 @@ from models import Device
 from security import (
     verify_admin_token,
     create_agent_token,
-    hash_agent_token,
 )
 from enrollment_schemas import AgentEnrollmentRequest
 
 
 router = APIRouter()
-
-
-@router.post(
-    "/devices/{device_id}/enrollment-code",
-    dependencies=[Depends(verify_admin_token)],
-)
-def create_enrollment_code(
-    device_id: int,
-    db: Session = Depends(get_db),
-):
-    device = (
-        db.query(Device)
-        .filter(Device.id == device_id)
-        .first()
-    )
-
-    if device is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Tahta bulunamadı.",
-        )
-
-    code = secrets.token_urlsafe(24)
-
-    device.enrollment_code_hash = hash_agent_token(code)
-    device.enrollment_expires_at = (
-        datetime.now(timezone.utc) + timedelta(minutes=30)
-    )
-
-    db.commit()
-
-    return {
-        "device_id": device.id,
-        "board_name": device.board_name,
-        "enrollment_code": code,
-        "expires_in_minutes": 30,
-        "message": (
-            "Kod 30 dakika geçerlidir ve yalnızca bir kez kullanılabilir."
-        ),
-    }
 
 
 @router.post("/agent/enroll")

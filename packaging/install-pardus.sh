@@ -75,7 +75,9 @@ if [[ "$IMAGE_BUILD" == true ]]; then
     if [[ -e /var/lib/akilli-tahta-agent/identity.json ]] || \
        [[ -e /etc/akilli-tahta-agent/config.json ]] || \
        [[ -e /var/lib/akilli-tahta-agent/identity.json.tmp ]] || \
-       [[ -e /etc/akilli-tahta-agent/config.json.tmp ]]; then
+       [[ -e /etc/akilli-tahta-agent/config.json.tmp ]] || \
+       [[ -e /var/lib/akilli-tahta-agent/keys/device.key ]] || \
+       [[ -e /var/lib/akilli-tahta-agent/keys/device.pub ]]; then
         echo "HATA: İmaj hazırlama ortamında eski ajan kimliği veya ayarı bulundu."
         echo "Ortak kimlik ya da ajan token'ı ISO'ya gömülmeyecek."
         echo "Temiz bir Pardus imajında tekrar deneyin."
@@ -197,6 +199,7 @@ if [[ "$IMAGE_BUILD" == true ]]; then
     echo "Ajan token'ı oluşturulmadı."
     # Servis ortak imajda etkinleştirilir ancak çalıştırılmaz.
     # Her fiziksel tahta kendi ilk açılışında ayrı anahtar üretip kaydolur.
+    systemctl daemon-reload
     systemctl enable "$SERVICE_NAME"
     echo "Ajan servisi ilk gerçek tahta açılışında otomatik başlayacak."
     echo "Cihaza özel anahtar ve token imaj hazırlığında oluşturulmadı."
