@@ -193,13 +193,15 @@ def test_invalid_mac_rejected(client):
 
 def test_offline_board_rejected(client, tmp_path):
     with TestingSessionLocal() as db:
-        create_board(
+        device = create_board(
             db,
             last_seen=(
                 datetime.now(timezone.utc).replace(tzinfo=None)
                 - timedelta(minutes=10)
             ),
         )
+        image = create_image(db, tmp_path)
+        create_deployment(db, device, image)
 
     data = authorize(client).json()
     assert data["authorized"] is False
