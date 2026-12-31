@@ -70,6 +70,35 @@ do
     fi
 done
 
+# Okul CA sertifikası imaj paketinde bulunuyorsa otomatik kur.
+# Yalnızca açık sertifika kopyalanır; özel anahtar hiçbir zaman tahtaya taşınmaz.
+BUNDLED_CA=""
+for candidate in \
+    "$PROJECT_ROOT/ca.crt" \
+    "$PROJECT_ROOT/certs/ca.crt" \
+    "$PROJECT_ROOT/packaging/ca.crt" \
+    "/etc/akilli-tahta-agent/certs/ca.crt"
+do
+    if [[ -f "$candidate" && -s "$candidate" ]]; then
+        BUNDLED_CA="$candidate"
+        break
+    fi
+done
+
+if [[ -n "$BUNDLED_CA" ]]; then
+    install -d -m 755 /etc/akilli-tahta-agent/certs
+    install -m 644 "$BUNDLED_CA" /etc/akilli-tahta-agent/certs/ca.crt
+    install -m 644 "$BUNDLED_CA" /usr/local/share/ca-certificates/akilli-tahta-local-ca.crt
+    update-ca-certificates
+    export AKILLI_TAHTA_CA_CERT="/etc/akilli-tahta-agent/certs/ca.crt"
+    echo "Okulun güvenilir CA sertifikası otomatik kuruldu."
+else
+    echo "HATA: Okulun ca.crt sertifikası kurulum paketinde bulunamadı."
+    echo "ca.crt dosyasını proje klasöründe veya certs/ klasöründe bulundurun."
+    echo "Özel anahtar (ca.key/server.key) tahtaya kesinlikle kopyalanmamalıdır."
+    exit 1
+fi
+
 if [[ "$IMAGE_BUILD" == true ]]; then
     if [[ -e /var/lib/akilli-tahta-agent/identity.json ]] || \
        [[ -e /etc/akilli-tahta-agent/config.json ]] || \
@@ -93,7 +122,8 @@ apt-get install -y \
     python3-psutil \
     ethtool \
     efibootmgr \
-    mokutil
+    mokutil \
+    ca-certificates
 
 if [[ "$IMAGE_BUILD" != true ]]; then
     echo "[3/7] Eski ajan durduruluyor..."
