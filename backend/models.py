@@ -67,3 +67,7 @@ class Device(Base):
     @property
     def device_id_configured(self):
         return bool(self.device_id)
+
+    @property
+    def public_key_configured(self):
+        return bool(self.public_key)
