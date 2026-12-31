@@ -175,22 +175,28 @@ def saglik_kontrolu():
     }
 
 
-@app.get(
-    "/security/ca-certificate",
-    dependencies=[Depends(verify_admin_token)],
-)
-def download_ca_certificate():
+@app.get("/security/bootstrap/ca-certificate")
+def bootstrap_ca_certificate():
+    """TOFU ilk bağlantısı için yalnızca açık CA sertifikasını sunar."""
     if not CA_CERTIFICATE_PATH.is_file():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Sunucunun CA sertifikası henüz oluşturulmadı.",
         )
-
     return FileResponse(
         path=str(CA_CERTIFICATE_PATH),
         media_type="application/x-pem-file",
         filename="ca.crt",
+        headers={"Cache-Control": "no-store"},
     )
+
+
+@app.get(
+    "/security/ca-certificate",
+    dependencies=[Depends(verify_admin_token)],
+)
+def download_ca_certificate():
+    return bootstrap_ca_certificate()
 
 
 @app.get(

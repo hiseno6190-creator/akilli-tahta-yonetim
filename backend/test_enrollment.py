@@ -75,7 +75,8 @@ def make_payload(mac, code):
         "mac_address": mac,
         "device_id": str(uuid.uuid4()),
         "enrollment_code": code,
-        "agent_version": "1.7.0",
+        "agent_version": "1.8.0",
+        "public_key": "A" * 43 + "=",
     }
 
 
@@ -106,6 +107,7 @@ def test_enrollment_issues_token_and_code_is_single_use(monkeypatch):
 
         assert device.device_id == payload["device_id"]
         assert device.agent_token_hash
+        assert device.public_key == payload["public_key"]
         assert device.agent_token_hash != first.json()["agent_token"]
         assert device.enrollment_code_hash is None
         assert device.enrollment_expires_at is None
@@ -229,7 +231,7 @@ def test_enrollment_rejects_invalid_mac(monkeypatch):
     assert response.status_code == 422
 
 
-def test_enrollment_does_not_require_public_key(monkeypatch):
+def test_enrollment_requires_public_key(monkeypatch):
     client = setup_client(monkeypatch)
 
     board_id = create_board(
@@ -243,10 +245,10 @@ def test_enrollment_does_not_require_public_key(monkeypatch):
         create_code(client, board_id),
     )
 
+    payload.pop("public_key")
     response = client.post(
         "/agent/enroll",
         json=payload,
     )
 
-    assert response.status_code == 200
-    assert response.json()["agent_token"]
+    assert response.status_code == 422

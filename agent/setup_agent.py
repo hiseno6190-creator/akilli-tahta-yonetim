@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 from agent.discovery import discover_server
 from agent.identity import get_device_identity
 from agent.transport import create_ssl_context, open_url
+from agent.secure_bootstrap import ensure_ca_certificate, ensure_device_keypair
 
 
 def get_config_directory():
@@ -122,6 +123,7 @@ def request_enrollment(
     server_url,
     enrollment_code,
     ca_certificate_path=None,
+    public_key=None,
 ):
     ssl_context = create_ssl_context(
         server_url,
@@ -134,7 +136,8 @@ def request_enrollment(
         "mac_address": identity["mac_address"],
         "device_id": identity["device_id"],
         "enrollment_code": enrollment_code,
-        "agent_version": "1.7.0",
+        "agent_version": "1.8.0",
+        "public_key": public_key,
     }
 
     body = json.dumps(payload).encode("utf-8")
@@ -185,6 +188,7 @@ def create_config(
     token,
     interval=60,
     ca_certificate_path=None,
+    device_private_key_path=None,
 ):
     directory = Path(directory)
 
@@ -238,6 +242,7 @@ def create_config(
         "device_mac_address": identity["mac_address"],
         "device_id": identity["device_id"],
         "ca_certificate_path": ca_certificate_path,
+        "device_private_key_path": str(device_private_key_path) if device_private_key_path else None,
     }
 
     descriptor = os.open(
@@ -352,20 +357,23 @@ def main():
 
         server_url = validate_server_url(server_url)
 
-        ca_certificate_path = None
+        config_directory = get_config_directory()
+        key_directory = Path("/var/lib/akilli-tahta-agent/keys")
+        config_directory.mkdir(parents=True, exist_ok=True)
+        key_directory.mkdir(parents=True, exist_ok=True)
+        os.chmod(config_directory, 0o700)
+        os.chmod(key_directory, 0o700)
 
-        if urlparse(server_url).scheme == "https":
-            ca_certificate_path = find_ca_certificate()
+        ca_certificate_path = ensure_ca_certificate(
+            server_url,
+            config_directory,
+            existing_ca_path=find_ca_certificate(),
+        )
+        if ca_certificate_path:
+            print("Sunucu sertifikası otomatik doğrulandı ve kaydedildi.")
 
-            if not ca_certificate_path:
-                raise RuntimeError(
-                    "Okulun güvenilir CA sertifikası kurulum paketinde "
-                    "veya sistem deposunda bulunamadı. Güvenlik nedeniyle "
-                    "sertifikasız bağlantı kurulmadı."
-                )
-
-            print("Okulun güvenilir sertifikası otomatik bulundu.")
-            create_ssl_context(server_url, ca_certificate_path)
+        device_keys = ensure_device_keypair(key_directory)
+        print("Bu tahtaya özel Ed25519 anahtar çifti hazırlandı.")
 
         enrollment_code = getpass.getpass(
             "Panelden oluşturulan tek kullanımlık kayıt kodu: "
@@ -378,6 +386,7 @@ def main():
             server_url,
             enrollment_code,
             ca_certificate_path,
+            public_key=device_keys["public_key"],
         )
 
         config_path = create_config(
@@ -385,6 +394,7 @@ def main():
             server_url,
             token,
             ca_certificate_path=ca_certificate_path,
+            device_private_key_path=device_keys["private_key_path"],
         )
 
         if os.name == "nt":
@@ -402,7 +412,7 @@ def main():
     print()
     print("GÜVENLİ AJAN KAYDI BAŞARILI")
     print(f"Ayar dosyası: {config_path}")
-    print("Tahtaya özel ajan token'ı güvenli şekilde kaydedildi.")
+    print("Tahtaya özel ajan token'ı ve anahtar dosyası güvenli şekilde kaydedildi.")
 
     return 0
 

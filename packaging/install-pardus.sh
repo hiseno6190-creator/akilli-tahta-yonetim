@@ -55,6 +55,7 @@ for file in \
     agent/agent.py \
     agent/discovery.py \
     agent/identity.py \
+    agent/secure_bootstrap.py \
     agent/setup_agent.py \
     agent/telemetry.py \
     agent/boot_config.py \
@@ -91,13 +92,14 @@ echo "[2/7] Gerekli sistem paketleri kuruluyor..."
 apt-get install -y \
     python3 \
     python3-psutil \
+    python3-cryptography \
     ethtool \
     efibootmgr \
     mokutil \
     ca-certificates
 
-# Okul CA sertifikası imaj paketinde bulunuyorsa otomatik kur.
-# Yalnızca açık sertifika kopyalanır; özel anahtar hiçbir zaman tahtaya taşınmaz.
+# Varsa önceden sağlanan açık CA sertifikasını sisteme ekle.
+# Yoksa ajan ilk sunucu bağlantısında TOFU ile otomatik alıp doğrular.
 BUNDLED_CA=""
 for candidate in \
     "$PROJECT_ROOT/ca.crt" \
@@ -114,7 +116,7 @@ done
 if [[ -n "$BUNDLED_CA" ]]; then
     AGENT_CA_PATH="/etc/akilli-tahta-agent/certs/ca.crt"
     SYSTEM_CA_PATH="/usr/local/share/ca-certificates/akilli-tahta-local-ca.crt"
-    install -d -m 755 /etc/akilli-tahta-agent/certs
+    install -d -m 700 /etc/akilli-tahta-agent/certs
     install -d -m 755 /usr/local/share/ca-certificates
     if [[ "$BUNDLED_CA" != "$AGENT_CA_PATH" ]]; then
         install -m 644 "$BUNDLED_CA" "$AGENT_CA_PATH"
@@ -124,12 +126,6 @@ if [[ -n "$BUNDLED_CA" ]]; then
     fi
     update-ca-certificates
     export AKILLI_TAHTA_CA_CERT="$AGENT_CA_PATH"
-    echo "Okulun güvenilir CA sertifikası otomatik kuruldu."
-else
-    echo "HATA: Okulun ca.crt sertifikası kurulum paketinde bulunamadı."
-    echo "ca.crt dosyasını proje klasöründe veya certs/ klasöründe bulundurun."
-    echo "Özel anahtar (ca.key/server.key) tahtaya kesinlikle kopyalanmamalıdır."
-    exit 1
 fi
 
 if [[ "$IMAGE_BUILD" != true ]]; then

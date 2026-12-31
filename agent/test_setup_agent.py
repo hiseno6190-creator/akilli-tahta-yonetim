@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from agent.secure_bootstrap import ensure_device_keypair
 from agent.setup_agent import (
     create_config,
     validate_server_url,
@@ -37,6 +38,24 @@ class SetupAgentTests(unittest.TestCase):
             encoding="utf-8",
         )
         return str(ca_path)
+
+    def test_device_keypair_is_unique_and_private(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            first = ensure_device_keypair(temp_dir)
+            second = ensure_device_keypair(temp_dir)
+
+            self.assertEqual(first["public_key"], second["public_key"])
+            self.assertTrue(Path(first["private_key_path"]).is_file())
+            self.assertEqual(
+                stat.S_IMODE(Path(first["private_key_path"]).stat().st_mode),
+                0o600,
+            )
+
+    def test_keypair_refuses_orphaned_public_key(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            Path(temp_dir, "device.pub").write_text("orphan", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                ensure_device_keypair(temp_dir)
 
     def test_find_ca_certificate_uses_environment_path(self):
         with tempfile.TemporaryDirectory() as temp_dir:

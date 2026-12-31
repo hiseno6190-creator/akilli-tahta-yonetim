@@ -111,6 +111,20 @@ def enroll_agent(
 
     incoming_device_id = str(request.device_id)
 
+    other_public_key = (
+        db.query(Device)
+        .filter(
+            Device.public_key == request.public_key,
+            Device.id != device.id,
+        )
+        .first()
+    )
+    if other_public_key:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu açık anahtar başka bir tahtaya kayıtlı.",
+        )
+
     other_device = (
         db.query(Device)
         .filter(
@@ -129,6 +143,7 @@ def enroll_agent(
     token, token_hash = create_agent_token()
 
     device.device_id = incoming_device_id
+    device.public_key = request.public_key
     device.agent_token_hash = token_hash
     device.agent_version = request.agent_version
     device.enrollment_code_hash = None
