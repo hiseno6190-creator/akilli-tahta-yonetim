@@ -307,10 +307,10 @@ setSelectedBoardIds((current) =>
     apiRequest('/network/interfaces')
       .then((data) => {
         if (!stopped) {
-          const ips = (data.networks || [])
-            .map((item: LocalNetwork) => item.ip_address)
-            .filter((ip: string) => Boolean(ip));
-          setServerIps([...new Set(ips)]);
+          const ips: string[] = (data.networks || [])
+            .map((item: LocalNetwork): string => item.ip_address)
+            .filter((ip: string): ip is string => Boolean(ip));
+          setServerIps(Array.from(new Set<string>(ips)));
         }
       })
       .catch(() => {
