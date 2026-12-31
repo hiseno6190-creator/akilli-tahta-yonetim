@@ -13,6 +13,7 @@ from security import (
 )
 from enrollment_schemas import AgentEnrollmentRequest
 
+
 router = APIRouter()
 
 
@@ -125,25 +126,9 @@ def enroll_agent(
             detail="Bu cihaz kimliği başka bir tahtaya ait.",
         )
 
-    other_key_owner = (
-        db.query(Device)
-        .filter(
-            Device.public_key == request.public_key,
-            Device.id != device.id,
-        )
-        .first()
-    )
-
-    if other_key_owner:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Bu açık anahtar başka bir tahtaya kayıtlı.",
-        )
-
     token, token_hash = create_agent_token()
 
     device.device_id = incoming_device_id
-    device.public_key = request.public_key
     device.agent_token_hash = token_hash
     device.agent_version = request.agent_version
     device.enrollment_code_hash = None
@@ -156,5 +141,5 @@ def enroll_agent(
         "device_id": incoming_device_id,
         "board_name": device.board_name,
         "agent_token": token,
-        "message": "Tahta kimliği ve açık anahtarı kaydedildi.",
+        "message": "Tahta kimliği ve ajan token'ı kaydedildi.",
     }
