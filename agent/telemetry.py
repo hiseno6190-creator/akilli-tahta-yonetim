@@ -40,7 +40,7 @@ def _installed_etap_packages():
                 [
                     executable,
                     "-W",
-                    "-f=${{db:Status-Status}}",
+                    "-f=${db:Status-Status}",
                     package,
                 ],
                 capture_output=True,
