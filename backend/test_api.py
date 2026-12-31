@@ -841,3 +841,16 @@ def test_network_discovery_does_not_register_devices(client, monkeypatch):
     assert registered.status_code == 200
     assert registered.json() == []
 
+
+
+
+def test_agent_api_rejects_non_mtls_listener(client):
+    response = client.post(
+        "/agent/heartbeat",
+        json={
+            "device_id": "88888888-8888-4888-8888-888888888888",
+            "mac_address": "AA:BB:CC:DD:EE:88",
+            "agent_version": "1.12.0",
+        },
+    )
+    assert response.status_code == 426
