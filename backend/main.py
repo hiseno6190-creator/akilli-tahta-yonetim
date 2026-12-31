@@ -107,6 +107,11 @@ app = FastAPI(
 app.include_router(enrollment_router)
 
 
+TLS_CONFIG_DIR = Path(os.getenv("APPDATA", str(Path.home())))
+TLS_CONFIG_DIR = TLS_CONFIG_DIR / "AkilliTahtaYonetim"
+CA_CERTIFICATE_PATH = TLS_CONFIG_DIR / "ca.crt"
+
+
 LOG_DIR = Path(os.getenv("APPDATA", str(Path.home())))
 LOG_DIR = LOG_DIR / "AkilliTahtaYonetim"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -167,6 +172,24 @@ def saglik_kontrolu():
         "durum": "healthy",
         "sunucu": "aktif",
     }
+
+
+@app.get(
+    "/security/ca-certificate",
+    dependencies=[Depends(verify_admin_token)],
+)
+def download_ca_certificate():
+    if not CA_CERTIFICATE_PATH.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Sunucunun CA sertifikası henüz oluşturulmadı.",
+        )
+
+    return FileResponse(
+        path=str(CA_CERTIFICATE_PATH),
+        media_type="application/x-pem-file",
+        filename="ca.crt",
+    )
 
 
 @app.get(
