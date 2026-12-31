@@ -54,17 +54,26 @@ def enroll_agent(
     db: Session = Depends(get_db),
 ):
     """Cihaz özel anahtar sahipliğini doğrulayarak otomatik kayıt yapar."""
-    challenge = db.query(EnrollmentChallenge).filter(
-        EnrollmentChallenge.challenge_id == request.challenge_id
-    ).first()
     now = datetime.utcnow()
-    if challenge is None or challenge.consumed or challenge.expires_at <= now:
+    # Tek kullanımlılığı eşzamanlı isteklerde de garanti etmek için atomik tüket.
+    consumed_count = (
+        db.query(EnrollmentChallenge)
+        .filter(
+            EnrollmentChallenge.challenge_id == request.challenge_id,
+            EnrollmentChallenge.consumed.is_(False),
+            EnrollmentChallenge.expires_at > now,
+        )
+        .update(
+            {EnrollmentChallenge.consumed: True},
+            synchronize_session=False,
+        )
+    )
+    db.commit()
+    if consumed_count != 1:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Kayıt meydan okuması geçersiz, süresi dolmuş veya kullanılmış.",
         )
-    challenge.consumed = True
-    db.commit()
     try:
         Ed25519PublicKey.from_public_bytes(
             base64.b64decode(request.public_key, validate=True)
