@@ -19,6 +19,9 @@ import {
   X,
   Server,
   KeyRound,
+  Power,
+  PowerOff,
+  RotateCw,
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : window.location.origin);
@@ -159,13 +162,71 @@ function toggleAllBoards() {
 }
   
   const [operationHistory, setOperationHistory] = useState('');
+  const [wolEnabled, setWolEnabled] = useState(false);
+  const [wolLoading, setWolLoading] = useState(false);
+  const [wolSaving, setWolSaving] = useState(false);
+  const [powerBusy, setPowerBusy] = useState(false);
+
+  async function loadWolSetting() {
+    setWolLoading(true);
+    try {
+      const setting = await apiRequest('/settings/wol');
+      setWolEnabled(Boolean(setting.enabled));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setWolLoading(false);
+    }
+  }
+
+  async function saveWolSetting(enabled: boolean) {
+    setWolSaving(true);
+    setError('');
+    try {
+      const setting = await apiRequest('/settings/wol', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      setWolEnabled(Boolean(setting.enabled));
+      setSuccess(enabled
+        ? 'Wake-on-LAN sunucuda etkinleştirildi. Tahtanın açılacağı henüz doğrulanmış değildir.'
+        : 'Wake-on-LAN devre dışı bırakıldı.');
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setWolSaving(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isAuthenticated && activePage === 'settings') loadWolSetting();
+  }, [isAuthenticated, activePage]);
   async function powerAction(action: string) {
     if (!selectedBoardIds.length) { setError('Önce tahta seçin.'); return; }
-    if (!window.confirm(`${selectedBoardIds.length} tahta için ${action} işlemi onaylansın mı?`)) return;
+    const actionNames: Record<string, string> = {
+      wake: 'açma (Wake-on-LAN)',
+      shutdown: 'kapatma',
+      restart: 'yeniden başlatma',
+    };
+    if (!window.confirm(`${selectedBoardIds.length} tahta için ${actionNames[action] || action} işlemi onaylansın mı?`)) return;
+    setPowerBusy(true);
+    setError('');
+    setSuccess('');
     try {
-      await apiRequest('/operations', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({devices:selectedBoardIds,action})});
-      setSuccess('İşlem kaydedildi. Tamamlandığı anlamına gelmez.');
-    } catch(e) { setError(String(e)); }
+      const result = await apiRequest('/operations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ devices: selectedBoardIds, action }),
+      });
+      setSuccess(action === 'wake'
+        ? `Wake-on-LAN paketi ${result.count} tahta için gönderildi. Bu, tahtanın açıldığını garanti etmez.`
+        : 'Komut kuyruğa alındı. Tahtanın komutu alıp uygulaması bekleniyor.');
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setPowerBusy(false);
+    }
   }
   async function loadOperations() {
     try { setOperationHistory(JSON.stringify(await apiRequest('/operations'), null, 2)); }
@@ -651,13 +712,28 @@ useEffect(() => {
       </aside>
 
       <main className="main-content">
-        <section className="topbar-actions" style={{flexWrap:'wrap'}}>
-          <button className="secondary-button" onClick={()=>powerAction('wake')}>Aç</button>
-          <button className="secondary-button" onClick={()=>powerAction('shutdown')}>Kapat</button>
-          <button className="secondary-button" onClick={()=>powerAction('restart')}>Yeniden başlat</button>
-          <button className="secondary-button" onClick={loadOperations}>İşlem kayıtları</button>
+        <section className="power-toolbar" aria-label="Tahta güç işlemleri">
+          <div className="power-toolbar-heading">
+            <div>
+              <strong>Tahta işlemleri</strong>
+              <span>{selectedBoardIds.length ? `${selectedBoardIds.length} tahta seçili` : 'İşlem için önce tahta seçin'}</span>
+            </div>
+            <button className="power-button power-history" onClick={loadOperations}>İşlem kayıtları</button>
+          </div>
+          <div className="power-toolbar-buttons">
+            <button className="power-button power-wake" onClick={() => powerAction('wake')} disabled={!selectedBoardIds.length || powerBusy || !wolEnabled} title={!wolEnabled ? 'Ayarlar bölümünden Wake-on-LAN etkinleştirilmelidir' : 'Seçili tahtalara Wake-on-LAN paketi gönder'}>
+              <Power size={17} /> {powerBusy ? 'İşleniyor...' : 'Aç'}
+            </button>
+            <button className="power-button power-shutdown" onClick={() => powerAction('shutdown')} disabled={!selectedBoardIds.length || powerBusy}>
+              <PowerOff size={17} /> Kapat
+            </button>
+            <button className="power-button power-restart" onClick={() => powerAction('restart')} disabled={!selectedBoardIds.length || powerBusy}>
+              <RotateCw size={17} /> Yeniden başlat
+            </button>
+          </div>
+          {!wolEnabled && <small className="power-hint">Wake-on-LAN kapalı. Açmak için Ayarlar bölümünü kullanın.</small>}
         </section>
-        {operationHistory && <section><button onClick={()=>setOperationHistory('')}>Kapat</button><pre style={{whiteSpace:'pre-wrap'}}>{operationHistory}</pre></section>}
+        {operationHistory && <section className="operation-history"><div><strong>Son işlemler (JSON)</strong><button className="secondary-button" onClick={() => setOperationHistory('')}>Kapat</button></div><pre>{operationHistory}</pre></section>}
 
         <header className="topbar">
           <div>
@@ -701,7 +777,38 @@ useEffect(() => {
         </header>
 
         <section className="dashboard-content">
-                    {activePage === 'imaging' ? (
+                    {activePage === 'settings' ? (
+  <div className="settings-grid">
+    <section className="table-card settings-card">
+      <div className="settings-card-title">
+        <div>
+          <h2>Wake-on-LAN (Uzaktan Açma)</h2>
+          <p>Sunucunun seçilen tahtalara ağ üzerinden açma paketi göndermesine izin verir.</p>
+        </div>
+        <span className={wolEnabled ? 'settings-status enabled' : 'settings-status disabled'}>
+          {wolEnabled ? 'Etkin' : 'Kapalı'}
+        </span>
+      </div>
+      <div className="settings-explanation">
+        <strong>Güvenlik ve çalışma koşulları</strong>
+        <ul>
+          <li>Bu ayar yalnızca Windows yönetim sunucusunun Wake-on-LAN paketi göndermesine izin verir.</li>
+          <li>Tahtanın BIOS/UEFI ve ağ kartında Wake-on-LAN desteği açık olmalıdır.</li>
+          <li>Sunucu ile tahta aynı uygun yayın alanında olmalı; ağ cihazları paketi engellememelidir.</li>
+          <li>Etkinleştirmek tahtanın kesin açılacağı anlamına gelmez. İlk denemeyi tek tahtada yapın.</li>
+        </ul>
+      </div>
+      <div className="settings-actions">
+        <button className={wolEnabled ? 'power-button power-shutdown' : 'power-button power-wake'} onClick={() => saveWolSetting(!wolEnabled)} disabled={wolLoading || wolSaving}>
+          <Power size={17} />
+          {wolSaving ? 'Kaydediliyor...' : wolEnabled ? 'Wake-on-LAN kapat' : 'Wake-on-LAN etkinleştir'}
+        </button>
+        <button className="secondary-button" onClick={loadWolSetting} disabled={wolLoading || wolSaving}>Durumu yenile</button>
+      </div>
+      <p className="settings-footnote">Tercih Windows sunucusunun yerel veritabanında saklanır ve uygulama yeniden başlatıldığında korunur. Varsayılan durum kapalıdır.</p>
+    </section>
+  </div>
+) : activePage === 'imaging' ? (
   <ImagingPage
     apiUrl={API_URL}
     adminToken={activeAdminToken}
