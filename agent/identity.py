@@ -1,17 +1,11 @@
-"""Tahtaya özel donanım ve kriptografik kimlik yönetimi."""
+"""Tahtaya özel donanım kimliği yönetimi."""
 
-import base64
 import json
 import os
 import re
 import uuid
 
 from pathlib import Path
-
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-)
 
 
 IDENTITY_FILE = Path(
@@ -36,7 +30,6 @@ def is_valid_mac(mac_address):
 
 
 def is_wired_interface(name):
-    """Yaygın Linux kablolu ağ arayüzü adlarını tanı."""
     return name.startswith(("eth", "en"))
 
 
@@ -91,63 +84,6 @@ def get_physical_mac_address(root="/sys/class/net"):
         )
 
     return unique_macs[0]
-
-
-def _generate_key_pair():
-    """Yeni Ed25519 özel ve açık anahtar çiftini üret."""
-    private_key = Ed25519PrivateKey.generate()
-
-    private_bytes = private_key.private_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PrivateFormat.Raw,
-        encryption_algorithm=serialization.NoEncryption(),
-    )
-
-    public_bytes = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw,
-    )
-
-    return (
-        base64.b64encode(private_bytes).decode("ascii"),
-        base64.b64encode(public_bytes).decode("ascii"),
-    )
-
-
-def _valid_key_pair(private_key_b64, public_key_b64):
-    """Kaydedilmiş anahtarların birbirine ait olduğunu doğrula."""
-    try:
-        private_bytes = base64.b64decode(
-            private_key_b64,
-            validate=True,
-        )
-
-        public_bytes = base64.b64decode(
-            public_key_b64,
-            validate=True,
-        )
-
-        private_key = Ed25519PrivateKey.from_private_bytes(
-            private_bytes
-        )
-
-        calculated_public = private_key.public_key().public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw,
-        )
-
-        return (
-            len(private_bytes) == 32
-            and len(public_bytes) == 32
-            and calculated_public == public_bytes
-        )
-
-    except (
-        ValueError,
-        TypeError,
-        base64.binascii.Error,
-    ):
-        return False
 
 
 def _save_identity(path, identity):
@@ -205,7 +141,7 @@ def _save_identity(path, identity):
 
 
 def _load_or_create_identity(path, mac_address):
-    """UUID ve tahtaya özel anahtar çiftini yükle veya üret."""
+    """UUID ve MAC adresini yükle veya yeni cihaz kimliği oluştur."""
     path = Path(path)
 
     existing = {}
@@ -237,49 +173,19 @@ def _load_or_create_identity(path, mac_address):
     except (ValueError, TypeError, AttributeError):
         valid_uuid = False
 
-    same_device = (
-        valid_uuid
-        and existing_mac == mac_address
-    )
-
-    if same_device:
-        private_key_b64 = existing.get("private_key")
-        public_key_b64 = existing.get("public_key")
-
-        if _valid_key_pair(
-            private_key_b64,
-            public_key_b64,
-        ):
-            return {
-                "device_id": existing_id,
-                "mac_address": mac_address,
-                "public_key": public_key_b64,
-            }
-
-        # Eski UUID korunur; eksik veya bozuk anahtar çifti
-        # bu tahtada yeniden oluşturulur.
+    if valid_uuid and existing_mac == mac_address:
         device_id = existing_id
-
     else:
-        # MAC değişmişse veya imajda kimlik yoksa yeni kimlik.
         device_id = str(uuid.uuid4())
 
-    private_key_b64, public_key_b64 = _generate_key_pair()
-
-    saved_identity = {
+    identity = {
         "device_id": device_id,
         "mac_address": mac_address,
-        "private_key": private_key_b64,
-        "public_key": public_key_b64,
     }
 
-    _save_identity(path, saved_identity)
+    _save_identity(path, identity)
 
-    return {
-        "device_id": device_id,
-        "mac_address": mac_address,
-        "public_key": public_key_b64,
-    }
+    return identity
 
 
 def get_or_create_device_id(
@@ -294,6 +200,9 @@ def get_or_create_device_id(
 
     if mac_address is None:
         mac_address = get_physical_mac_address()
+
+    if not isinstance(mac_address, str):
+        raise ValueError("Geçersiz fiziksel MAC adresi.")
 
     mac_address = mac_address.strip().lower()
 
@@ -312,7 +221,7 @@ def get_device_identity(
     path=None,
     root="/sys/class/net",
 ):
-    """UUID, MAC ve tahtaya özel açık anahtarı döndür."""
+    """Tahtanın UUID ve fiziksel MAC adresini döndür."""
     if path is None:
         path = IDENTITY_FILE
 
