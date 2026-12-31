@@ -138,6 +138,7 @@ class DeviceResponse(BaseModel):
     # Anahtarın kendisi değil, yalnızca oluşturulmuş olma durumu
     agent_configured: bool = False
     device_id_configured: bool = False
+    public_key_configured: bool = False
 
 
 class AgentHeartbeat(BaseModel):
