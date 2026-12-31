@@ -100,7 +100,7 @@ def create_board(client, mac, operating_system="Pardus"):
     device_uuid = str(uuid.uuid4())
 
     heartbeat = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": token},
         json={
             "device_id": device_uuid,
@@ -303,7 +303,7 @@ def test_agent_status_requires_correct_board_token(
     deployment_id = created.json()["deployments"][0]["id"]
 
     response = client.post(
-        f"/imaging/agent/{device_uuid}/deployments/{deployment_id}/status",
+        f"http://testserver:8001/imaging/agent/{device_uuid}/deployments/{deployment_id}/status",
         headers={"X-Agent-Token": "wrong-token"},
         json={"state": "booting"},
     )
@@ -311,7 +311,7 @@ def test_agent_status_requires_correct_board_token(
     assert response.status_code == 401
 
     accepted = client.post(
-        f"/imaging/agent/{device_uuid}/deployments/{deployment_id}/status",
+        f"http://testserver:8001/imaging/agent/{device_uuid}/deployments/{deployment_id}/status",
         headers={"X-Agent-Token": token},
         json={"state": "booting"},
     )
@@ -340,7 +340,7 @@ def test_agent_status_rejects_invalid_transition(
     deployment_id = created.json()["deployments"][0]["id"]
 
     response = client.post(
-        f"/imaging/agent/{device_uuid}/deployments/{deployment_id}/status",
+        f"http://testserver:8001/imaging/agent/{device_uuid}/deployments/{deployment_id}/status",
         headers={"X-Agent-Token": token},
         json={"state": "completed", "progress_percent": 100},
     )

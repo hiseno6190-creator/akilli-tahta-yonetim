@@ -83,7 +83,7 @@ def register_verified_board(
     device_uuid = str(uuid.uuid4())
 
     heartbeat = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": agent_token},
         json={
             "device_id": device_uuid,
@@ -125,7 +125,7 @@ def test_restart_pxe_queue_claim_and_result(client):
     assert operation["mac_address"] == "AA:BB:CC:DD:EE:81"
 
     claimed = client.post(
-        f"/agent/operations/{device_uuid}/claim",
+        f"http://testserver:8001/agent/operations/{device_uuid}/claim",
         headers={"X-Agent-Token": agent_token},
     )
 
@@ -141,7 +141,7 @@ def test_restart_pxe_queue_claim_and_result(client):
     })
 
     reported = client.post(
-        f"/agent/operations/{device_uuid}/{operation_id}/result?{query}",
+        f"http://testserver:8001/agent/operations/{device_uuid}/{operation_id}/result?{query}",
         headers={"X-Agent-Token": agent_token},
     )
 
@@ -202,7 +202,7 @@ def test_claim_rejects_wrong_agent_token(client):
     )
 
     response = client.post(
-        f"/agent/operations/{device_uuid}/claim",
+        f"http://testserver:8001/agent/operations/{device_uuid}/claim",
         headers={"X-Agent-Token": "wrong-token"},
     )
 

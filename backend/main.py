@@ -149,7 +149,8 @@ async def beklenmeyen_hata(request: Request, exc: Exception):
 async def require_mtls_for_agent_traffic(request: Request, call_next):
     path = request.url.path
     bootstrap_paths = {"/agent/enroll/challenge", "/agent/enroll"}
-    if path.startswith("/agent/") and path not in bootstrap_paths:
+    is_agent_api = path.startswith("/agent/") or path.startswith("/imaging/agent/")
+    if is_agent_api and path not in bootstrap_paths:
         if request.url.port != 8001:
             return JSONResponse(
                 status_code=426,

@@ -274,7 +274,7 @@ def test_agent_token_and_heartbeat(client):
     agent_token = token_response.json()["agent_token"]
 
     heartbeat_response = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": agent_token},
         json={
             "device_id": "11111111-1111-4111-8111-111111111111",
@@ -312,7 +312,7 @@ def test_heartbeat_rejects_invalid_token(client):
     )
 
     response = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": "wrong-token"},
         json={
             "device_id": "22222222-2222-4222-8222-222222222222",
@@ -326,7 +326,7 @@ def test_heartbeat_rejects_invalid_token(client):
 
 def test_heartbeat_rejects_unknown_board(client):
     response = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": "unknown-token"},
         json={
             "device_id": "33333333-3333-4333-8333-333333333333",
@@ -354,7 +354,7 @@ def test_heartbeat_rejects_device_uuid_mismatch(client):
     agent_token = token_response.json()["agent_token"]
 
     first_response = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": agent_token},
         json={
             "device_id": "44444444-4444-4444-8444-444444444444",
@@ -366,7 +366,7 @@ def test_heartbeat_rejects_device_uuid_mismatch(client):
     assert first_response.status_code == 200
 
     second_response = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": agent_token},
         json={
             "device_id": "55555555-5555-4555-8555-555555555555",
@@ -406,7 +406,7 @@ def test_heartbeat_rejects_uuid_used_by_another_device(client):
     shared_uuid = "66666666-6666-4666-8666-666666666666"
 
     first_response = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": first_token},
         json={
             "device_id": shared_uuid,
@@ -418,7 +418,7 @@ def test_heartbeat_rejects_uuid_used_by_another_device(client):
     assert first_response.status_code == 200
 
     second_response = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": second_token},
         json={
             "device_id": shared_uuid,
@@ -546,7 +546,7 @@ def test_agent_configuration_status(client):
 
     # Ajan bağlantı bildirimi gönder.
     heartbeat = client.post(
-        "/agent/heartbeat",
+        "http://testserver:8001/agent/heartbeat",
         headers={"X-Agent-Token": agent_token},
         json={
             "device_id": "77777777-7777-4777-8777-777777777777",
