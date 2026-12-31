@@ -133,20 +133,24 @@ def test_deployment_rejects_unverified_board(
 ):
     image_id = create_iso(tmp_path, monkeypatch)
 
-    created = client.post(
-        "/devices",
-        json={
-            "mac_address": "AA:BB:CC:DD:EE:91",
-            "board_name": "Doğrulanmamış Tahta",
-        },
+    board_id, _, _ = create_board(
+        client,
+        "AA:BB:CC:DD:EE:91",
     )
-    assert created.status_code == 201
+
+    # Ajan kimliği tam olsa da cihazın heartbeat/Pardus doğrulaması yok.
+    from models import Device
+    with TestingSessionLocal() as db:
+        device = db.query(Device).filter_by(id=board_id).first()
+        device.last_seen = None
+        device.operating_system = None
+        db.commit()
 
     response = client.post(
         "/imaging/deployments",
         json={
             "image_id": image_id,
-            "devices": [created.json()["id"]],
+            "devices": [board_id],
         },
     )
 
