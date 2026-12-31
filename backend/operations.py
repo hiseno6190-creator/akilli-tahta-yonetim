@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import Column, Integer, String, DateTime, inspect, text
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, inspect, text
 from sqlalchemy.orm import Session
 
 from databases import Base, engine, get_db
@@ -33,7 +33,50 @@ class Operation(Base):
     completed_at = Column(DateTime, nullable=True)
 
 
+class ServerSetting(Base):
+    __tablename__ = "server_settings"
+
+    key = Column(String(100), primary_key=True)
+    value = Column(String(500), nullable=False)
+
+
 Base.metadata.create_all(bind=engine)
+
+
+def get_wol_enabled(db: Session) -> bool:
+    setting = db.query(ServerSetting).filter_by(key="wol_enabled").first()
+    return setting is not None and setting.value == "true"
+
+
+class WakeOnLanSetting(BaseModel):
+    enabled: bool
+
+
+@router.get(
+    "/settings/wol",
+    dependencies=[Depends(verify_admin_token)],
+)
+def read_wol_setting(db: Session = Depends(get_db)):
+    return {"enabled": get_wol_enabled(db)}
+
+
+@router.put(
+    "/settings/wol",
+    dependencies=[Depends(verify_admin_token)],
+)
+def update_wol_setting(
+    setting: WakeOnLanSetting,
+    db: Session = Depends(get_db),
+):
+    row = db.query(ServerSetting).filter_by(key="wol_enabled").first()
+    if row is None:
+        row = ServerSetting(key="wol_enabled", value="true" if setting.enabled else "false")
+        db.add(row)
+    else:
+        row.value = "true" if setting.enabled else "false"
+
+    db.commit()
+    return {"enabled": setting.enabled, "message": "Wake-on-LAN ayarı kaydedildi."}
 
 
 def migrate_operation_columns():
@@ -146,10 +189,7 @@ def enqueue(order: Order, db: Session = Depends(get_db)):
                 ),
             )
 
-    if (
-        order.action == "wake"
-        and os.getenv("AKILLI_TAHTA_WOL_ENABLED") != "1"
-    ):
+    if order.action == "wake" and not get_wol_enabled(db):
         raise HTTPException(
             status_code=403,
             detail=(
