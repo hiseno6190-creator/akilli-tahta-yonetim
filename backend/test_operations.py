@@ -228,3 +228,58 @@ def test_restart_pxe_requires_admin_token(client):
     )
 
     assert response.status_code == 401
+
+
+def test_wol_setting_is_disabled_by_default(client):
+    response = client.get("/settings/wol")
+    assert response.status_code == 200
+    assert response.json() == {"enabled": False}
+
+
+def test_wol_setting_can_be_enabled_and_persists(client):
+    enabled = client.put("/settings/wol", json={"enabled": True})
+    assert enabled.status_code == 200
+    assert enabled.json()["enabled"] is True
+
+    read_back = client.get("/settings/wol")
+    assert read_back.status_code == 200
+    assert read_back.json() == {"enabled": True}
+
+    disabled = client.put("/settings/wol", json={"enabled": False})
+    assert disabled.status_code == 200
+    assert client.get("/settings/wol").json() == {"enabled": False}
+
+
+def test_wake_requires_explicit_server_setting(client, monkeypatch):
+    board = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:91",
+            "board_name": "Wake Test Tahtası",
+        },
+    )
+    board_id = board.json()["id"]
+
+    blocked = client.post(
+        "/operations",
+        json={"devices": [board_id], "action": "wake"},
+    )
+    assert blocked.status_code == 403
+    assert "Wake-on-LAN" in blocked.json()["detail"]
+
+    import operations
+    sent_packets = []
+    monkeypatch.setattr(
+        operations,
+        "send_wake_packet",
+        lambda mac: sent_packets.append(mac),
+    )
+    client.put("/settings/wol", json={"enabled": True})
+
+    enabled = client.post(
+        "/operations",
+        json={"devices": [board_id], "action": "wake"},
+    )
+    assert enabled.status_code == 200
+    assert sent_packets == ["AA:BB:CC:DD:EE:91"]
+    assert client.get("/operations").json()[0]["state"] == "sent"
