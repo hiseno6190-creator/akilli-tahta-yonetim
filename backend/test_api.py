@@ -653,7 +653,8 @@ def test_wake_operation_sends_packet_only_when_enabled(
 ):
     from unittest.mock import MagicMock, patch
 
-    monkeypatch.setenv("AKILLI_TAHTA_WOL_ENABLED", "1")
+    enabled = client.put("/settings/wol", json={"enabled": True})
+    assert enabled.status_code == 200
 
     created = client.post(
         "/devices",
