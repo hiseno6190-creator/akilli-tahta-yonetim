@@ -588,7 +588,6 @@ def test_agent_configuration_status_without_token(client):
     assert device["last_seen"] is None
 
 def test_wake_operation_disabled_by_default(client, monkeypatch):
-    monkeypatch.delenv("AKILLI_TAHTA_WOL_ENABLED", raising=False)
 
     created = client.post(
         "/devices",
@@ -613,7 +612,8 @@ def test_wake_operation_disabled_by_default(client, monkeypatch):
 def test_wake_operation_requires_valid_mac(client, monkeypatch):
     from models import Device
 
-    monkeypatch.setenv("AKILLI_TAHTA_WOL_ENABLED", "1")
+    enabled = client.put("/settings/wol", json={"enabled": True})
+    assert enabled.status_code == 200
 
     created = client.post(
         "/devices",
