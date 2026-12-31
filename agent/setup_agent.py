@@ -87,6 +87,12 @@ def validate_issued_client_certificate(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
     ):
         raise RuntimeError("Sunucunun verdiği sertifika bu tahtanın özel anahtarına ait değil.")
+    constraints = certificate.extensions.get_extension_for_class(x509.BasicConstraints).value
+    if constraints.ca:
+        raise RuntimeError("Tahta istemci sertifikası CA yetkisi taşıyamaz.")
+    key_usage = certificate.extensions.get_extension_for_class(x509.KeyUsage).value
+    if not key_usage.digital_signature:
+        raise RuntimeError("Tahta istemci sertifikası dijital imza yetkisi taşımıyor.")
     eku = certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
     if ExtendedKeyUsageOID.CLIENT_AUTH not in eku:
         raise RuntimeError("Sertifika istemci kimlik doğrulama yetkisi taşımıyor.")

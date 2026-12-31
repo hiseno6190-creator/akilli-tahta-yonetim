@@ -21,6 +21,16 @@ def _load_ca(directory):
     private_key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
     if certificate.public_key().public_numbers() != private_key.public_key().public_numbers():
         raise RuntimeError("Sunucu CA özel anahtarı ve sertifikası eşleşmiyor.")
+    try:
+        constraints = certificate.extensions.get_extension_for_class(x509.BasicConstraints).value
+        key_usage = certificate.extensions.get_extension_for_class(x509.KeyUsage).value
+    except x509.ExtensionNotFound as error:
+        raise RuntimeError("Sunucu CA sertifikasında zorunlu CA uzantıları bulunmuyor.") from error
+    now = datetime.now(timezone.utc)
+    if not constraints.ca or not key_usage.key_cert_sign:
+        raise RuntimeError("Sunucu sertifikası CA imzalama yetkisine sahip değil.")
+    if certificate.not_valid_before.replace(tzinfo=timezone.utc) > now or certificate.not_valid_after.replace(tzinfo=timezone.utc) <= now:
+        raise RuntimeError("Sunucu CA sertifikası geçerli değil veya süresi dolmuş.")
     return certificate, private_key
 
 
@@ -42,6 +52,15 @@ def issue_device_certificate(directory, device_id, public_key_b64, validity_days
         .not_valid_before(now - timedelta(minutes=2))
         .not_valid_after(now + timedelta(days=validity_days))
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True, content_commitment=False,
+                key_encipherment=False, data_encipherment=False,
+                key_agreement=False, key_cert_sign=False, crl_sign=False,
+                encipher_only=False, decipher_only=False,
+            ),
+            critical=True,
+        )
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=True)
         .add_extension(
             x509.SubjectAlternativeName([

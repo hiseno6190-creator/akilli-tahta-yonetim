@@ -38,6 +38,8 @@ def test_device_certificate_is_ca_signed_and_bound_to_device_key(tmp_path):
     ) == device_key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
     )
+    usage = certificate.extensions.get_extension_for_class(x509.KeyUsage).value
+    assert usage.digital_signature
     eku = certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
     assert ExtendedKeyUsageOID.CLIENT_AUTH in eku
     san = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
