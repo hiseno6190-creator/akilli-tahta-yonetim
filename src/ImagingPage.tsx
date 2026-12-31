@@ -29,6 +29,7 @@ type Board = {
   status: string;
   agent_configured: boolean;
   device_id_configured: boolean;
+  public_key_configured: boolean;
   agent_version: string | null;
   last_seen: string | null;
 };
@@ -256,43 +257,56 @@ export default function ImagingPage({
     );
   }
 
-  function canImage(board: Board) {
-    const verifiedAgent = (
+  function isAgentlessInitialImaging(board: Board) {
+    return (
+      !board.agent_configured &&
+      !board.device_id_configured &&
+      !board.public_key_configured &&
+      !board.last_seen &&
+      !board.agent_version
+    );
+  }
+
+  function isVerifiedAgent(board: Board) {
+    return (
       board.agent_configured &&
+      board.device_id_configured &&
       board.status === 'online' &&
       !!board.last_seen &&
       (board.operating_system || '').trim().toLowerCase() === 'pardus'
     );
+  }
 
-    const agentlessInitialImaging = (
-      !board.agent_configured &&
-      !board.device_id_configured &&
-      !board.last_seen &&
-      !board.agent_version
-    );
-
-    return verifiedAgent || agentlessInitialImaging;
+  function canImage(board: Board) {
+    return isVerifiedAgent(board) || isAgentlessInitialImaging(board);
   }
 
   function eligibilityLabel(board: Board) {
-    if (
-      board.agent_configured &&
-      board.status === 'online' &&
-      (board.operating_system || '').trim().toLowerCase() === 'pardus'
-    ) {
-      return 'Çevrimiçi ajan · Yetkilendirilebilir';
+    if (isAgentlessInitialImaging(board)) {
+      return 'Ajan yok · İlk imaj için yönetici onayıyla uygun';
     }
 
-    if (
-      !board.agent_configured &&
-      !board.device_id_configured &&
-      !board.last_seen &&
-      !board.agent_version
-    ) {
-      return 'İlk imaj için uygun · Ajan henüz yok';
+    if (!board.agent_configured) {
+      return 'Ajan anahtarı oluşturulmamış';
     }
 
-    return 'Ajan / Pardus doğrulaması gerekli';
+    if (!board.device_id_configured) {
+      return 'Ajan kaydı eksik · Cihaz UUID kimliği yok';
+    }
+
+    if (board.public_key_configured) {
+      return 'Eski cihaz anahtarı kaydı var · Yeniden kayıt gerekli';
+    }
+
+    if (board.status !== 'online' || !board.last_seen) {
+      return 'Ajan çevrimdışı · Son 180 saniyede bağlantı yok';
+    }
+
+    if ((board.operating_system || '').trim().toLowerCase() !== 'pardus') {
+      return `Pardus doğrulanmadı · Bildirilen: ${board.operating_system || 'bilinmiyor'}`;
+    }
+
+    return 'Çevrimiçi ajan · Pardus doğrulandı';
   }
 
   async function startDeployment() {
@@ -560,7 +574,7 @@ export default function ImagingPage({
                     <td>{board.operating_system || 'Belirtilmedi'}</td>
                     <td>
                       {eligible ? (
-                        <span className="status online">{eligibilityLabel(board)}</span>
+                        <span className={`status ${isVerifiedAgent(board) ? 'online' : 'offline'}`}>{eligibilityLabel(board)}</span>
                       ) : (
                         <span className="status offline">{eligibilityLabel(board)}</span>
                       )}
