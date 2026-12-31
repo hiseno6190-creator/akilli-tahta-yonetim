@@ -60,6 +60,32 @@ def test_health_check(client):
     assert response.json()["durum"] == "healthy"
 
 
+def test_ca_certificate_download_requires_admin_token(client):
+    response = client.get(
+        "/security/ca-certificate",
+        headers={"Authorization": ""},
+    )
+
+    assert response.status_code == 401
+
+
+def test_ca_certificate_download(client, tmp_path, monkeypatch):
+    import main
+
+    certificate = tmp_path / "ca.crt"
+    certificate.write_text(
+        "-----BEGIN CERTIFICATE-----\\nTEST\\n-----END CERTIFICATE-----\\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(main, "CA_CERTIFICATE_PATH", certificate)
+
+    response = client.get("/security/ca-certificate")
+
+    assert response.status_code == 200
+    assert response.headers["content-disposition"].endswith('filename="ca.crt"')
+    assert response.text == certificate.read_text(encoding="utf-8")
+
+
 def test_devices_requires_admin_token(client):
     response = client.get(
         "/devices",
