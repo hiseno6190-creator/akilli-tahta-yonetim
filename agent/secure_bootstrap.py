@@ -1,11 +1,10 @@
-"""Automatic first-contact CA trust and per-board Ed25519 identity bootstrap.
+"""Pre-provisioned CA trust and per-board Ed25519 identity bootstrap.
 
-TOFU removes manual confirmation. The first contact remains the trust boundary:
-an active on-path attacker during that first contact could supply a different CA.
+The agent never downloads a trust anchor over an unverified network connection.
 """
 import base64
 import os
-import ssl
+from datetime import datetime, timezone
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -90,30 +89,37 @@ def ensure_device_keypair(key_directory, device_id=None):
     os.chmod(public_path, 0o600)
     return {"private_key_path": str(private_path), "public_key": public_key}
 
-def _fetch_unverified_ca(server_url):
-    request = urllib.request.Request(
-        server_url + "/security/bootstrap/ca-certificate",
-        headers={"Cache-Control": "no-cache"},
-        method="GET",
-    )
-    context = ssl._create_unverified_context()
-    with urllib.request.urlopen(request, timeout=20, context=context) as response:
-        pem = response.read(1024 * 1024)
+def _validate_ca_certificate(pem):
+    """Yalnızca önceden güvenilir kanaldan sağlanan geçerli CA sertifikasını kabul eder."""
+    try:
+        certificate = x509.load_pem_x509_certificate(pem)
+    except ValueError as error:
+        raise RuntimeError("Önceden yüklenmiş CA sertifikası okunamadı.") from error
 
-    certificate = x509.load_pem_x509_certificate(pem)
     try:
         constraints = certificate.extensions.get_extension_for_class(
             x509.BasicConstraints
         ).value
+        key_usage = certificate.extensions.get_extension_for_class(
+            x509.KeyUsage
+        ).value
     except x509.ExtensionNotFound as error:
-        raise RuntimeError("Sunucu CA sertifikası CA niteliği taşımıyor.") from error
-    if not constraints.ca:
-        raise RuntimeError("Sunucunun sunduğu sertifika kök CA değil.")
+        raise RuntimeError("Güvenilen sertifika gerekli CA uzantılarını içermiyor.") from error
 
-    return pem, certificate.fingerprint(hashes.SHA256()).hex()
+    if not constraints.ca or not key_usage.key_cert_sign:
+        raise RuntimeError("Yüklenen sertifika CA imzalama yetkisine sahip değil.")
+
+    now = datetime.now(timezone.utc)
+    not_before = certificate.not_valid_before.replace(tzinfo=timezone.utc)
+    not_after = certificate.not_valid_after.replace(tzinfo=timezone.utc)
+    if not_before > now or not_after <= now:
+        raise RuntimeError("Yüklenen CA sertifikası henüz geçerli değil veya süresi dolmuş.")
+
+    return certificate
 
 
 def ensure_ca_certificate(server_url, config_directory, existing_ca_path=None):
+    """İlk bağlantıda CA indirmez; yalnızca önceden güvenilir biçimde yüklenmiş CA'yı kullanır."""
     if urlparse(server_url).scheme != "https":
         return None
 
@@ -123,26 +129,36 @@ def ensure_ca_certificate(server_url, config_directory, existing_ca_path=None):
     certificate_path = directory / "ca.crt"
     pin_path = directory / "ca.sha256"
 
-    if not certificate_path.exists() and existing_ca_path:
-        source = Path(existing_ca_path).expanduser()
-        if source.is_file():
-            _write_file(certificate_path, source.read_bytes(), 0o644)
-
-    if certificate_path.exists():
-        pem = certificate_path.read_bytes()
-        certificate = x509.load_pem_x509_certificate(pem)
-        fingerprint = certificate.fingerprint(hashes.SHA256()).hex()
-        if pin_path.exists():
-            pinned = pin_path.read_text(encoding="ascii").strip()
-            if pinned != fingerprint:
+    source = Path(existing_ca_path).expanduser() if existing_ca_path else None
+    if source and source.is_file():
+        source_bytes = source.read_bytes()
+        if certificate_path.exists():
+            if certificate_path.read_bytes() != source_bytes:
                 raise RuntimeError(
-                    "Kayıtlı CA parmak izi değişmiş. Otomatik güven yenilenmedi."
+                    "Kurulum paketi CA sertifikası kayıtlı CA ile farklı. Otomatik güven değişimi reddedildi."
                 )
-    else:
-        pem, fingerprint = _fetch_unverified_ca(server_url)
-        _write_file(certificate_path, pem, 0o644)
+        else:
+            _write_file(certificate_path, source_bytes, 0o644)
 
-    # İlk indirmeden sonra aynı sunucuya CA doğrulamalı TLS bağlantısı kur.
+    if not certificate_path.is_file():
+        raise RuntimeError(
+            "Güvenilir CA sertifikası bulunamadı. İlk bağlantıda sunucudan CA indirilmez. "
+            "Okul sunucusunun açık ca.crt sertifikasını güvenilir kurulum paketine ekleyin."
+        )
+
+    pem = certificate_path.read_bytes()
+    certificate = _validate_ca_certificate(pem)
+    fingerprint = certificate.fingerprint(hashes.SHA256()).hex()
+
+    if pin_path.exists():
+        pinned = pin_path.read_text(encoding="ascii").strip()
+        if pinned != fingerprint:
+            raise RuntimeError(
+                "Kayıtlı CA parmak izi değişmiş. Otomatik güven yenilenmedi."
+            )
+    else:
+        _write_file(pin_path, (fingerprint + "\n").encode("ascii"), 0o600)
+
     verified_context = create_ssl_context(server_url, str(certificate_path))
     health_request = urllib.request.Request(
         server_url + "/health",
@@ -153,11 +169,6 @@ def ensure_ca_certificate(server_url, config_directory, existing_ca_path=None):
         if response.status != 200:
             raise RuntimeError("Sunucu TLS doğrulama kontrolü başarısız.")
 
-    if not pin_path.exists():
-        _write_file(pin_path, (fingerprint + "\n").encode("ascii"), 0o600)
-
-    # Pardus sistem CA deposuna da ekle; ajan kendi CA dosyasıyla
-    # bağlantı doğrulamasını ayrıca sürdürür.
     if os.name != "nt" and os.geteuid() == 0:
         system_ca_dir = Path("/usr/local/share/ca-certificates")
         system_ca_dir.mkdir(parents=True, exist_ok=True)

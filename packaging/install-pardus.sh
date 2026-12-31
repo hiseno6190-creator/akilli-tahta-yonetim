@@ -100,8 +100,8 @@ apt-get install -y \
     mokutil \
     ca-certificates
 
-# Varsa önceden sağlanan açık CA sertifikasını sisteme ekle.
-# Yoksa ajan ilk sunucu bağlantısında TOFU ile otomatik alıp doğrular.
+# İlk bağlantı güveni aynı ağdan alınan bir sertifikaya dayandırılamaz.
+# Okul sunucusundan güvenilir kanalla alınan yalnızca AÇIK ca.crt kurulum paketinde bulunmalıdır.
 BUNDLED_CA=""
 for candidate in \
     "$PROJECT_ROOT/ca.crt" \
@@ -115,20 +115,42 @@ do
     fi
 done
 
-if [[ -n "$BUNDLED_CA" ]]; then
-    AGENT_CA_PATH="/etc/akilli-tahta-agent/certs/ca.crt"
-    SYSTEM_CA_PATH="/usr/local/share/ca-certificates/akilli-tahta-local-ca.crt"
-    install -d -m 700 /etc/akilli-tahta-agent/certs
-    install -d -m 755 /usr/local/share/ca-certificates
-    if [[ "$BUNDLED_CA" != "$AGENT_CA_PATH" ]]; then
-        install -m 644 "$BUNDLED_CA" "$AGENT_CA_PATH"
-    fi
-    if [[ "$BUNDLED_CA" != "$SYSTEM_CA_PATH" ]]; then
-        install -m 644 "$BUNDLED_CA" "$SYSTEM_CA_PATH"
-    fi
-    update-ca-certificates
-    export AKILLI_TAHTA_CA_CERT="$AGENT_CA_PATH"
+if [[ -z "$BUNDLED_CA" ]]; then
+    echo "HATA: Güvenilir ca.crt bulunamadı."
+    echo "İlk bağlantıda ağ üzerinden CA indirme (TOFU) devre dışıdır."
+    echo "Okul sunucusunun açık CA sertifikasını güvenilir biçimde alıp"
+    echo "proje köküne veya packaging/ca.crt konumuna yerleştirin."
+    exit 1
 fi
+
+python3 - "$BUNDLED_CA" <<'PY'
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from cryptography import x509
+
+certificate = x509.load_pem_x509_certificate(Path(sys.argv[1]).read_bytes())
+constraints = certificate.extensions.get_extension_for_class(x509.BasicConstraints).value
+usage = certificate.extensions.get_extension_for_class(x509.KeyUsage).value
+if not constraints.ca or not usage.key_cert_sign:
+    raise SystemExit("HATA: ca.crt CA imzalama sertifikası değil.")
+now = datetime.now(timezone.utc)
+if certificate.not_valid_before.replace(tzinfo=timezone.utc) > now or certificate.not_valid_after.replace(tzinfo=timezone.utc) <= now:
+    raise SystemExit("HATA: ca.crt geçerli değil veya süresi dolmuş.")
+PY
+
+AGENT_CA_PATH="/etc/akilli-tahta-agent/certs/ca.crt"
+SYSTEM_CA_PATH="/usr/local/share/ca-certificates/akilli-tahta-local-ca.crt"
+install -d -m 700 /etc/akilli-tahta-agent/certs
+install -d -m 755 /usr/local/share/ca-certificates
+if [[ "$BUNDLED_CA" != "$AGENT_CA_PATH" ]]; then
+    install -m 644 "$BUNDLED_CA" "$AGENT_CA_PATH"
+fi
+if [[ "$BUNDLED_CA" != "$SYSTEM_CA_PATH" ]]; then
+    install -m 644 "$BUNDLED_CA" "$SYSTEM_CA_PATH"
+fi
+update-ca-certificates
+export AKILLI_TAHTA_CA_CERT="$AGENT_CA_PATH"
 
 if [[ "$IMAGE_BUILD" != true ]]; then
     echo "[3/7] Eski ajan durduruluyor..."

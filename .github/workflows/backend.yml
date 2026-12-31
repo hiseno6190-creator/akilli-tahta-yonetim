@@ -95,6 +95,7 @@ jobs:
             agent/test_identity.py \
             agent/test_agent_config.py \
             agent/test_setup_agent.py \
+            agent/test_secure_bootstrap.py \
             agent/test_operations.py \
             agent/test_telemetry.py \
             agent/test_discovery.py
