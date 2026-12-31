@@ -352,9 +352,10 @@ def bootstrap_agent_with_retry(
     config_directory=None,
     initial_retry_seconds=15,
     maximum_retry_seconds=300,
-    sleep=time.sleep,
+    sleep=None,
 ):
     """Sunucu/ağ hazır değilse ilk otomatik kaydı süreç içinde yeniden dener."""
+    sleep = sleep or time.sleep
     delay = initial_retry_seconds
     while True:
         try:

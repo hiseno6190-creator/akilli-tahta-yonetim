@@ -19,7 +19,7 @@ from agent.telemetry import collect, get_operating_system_name
 from agent.transport import create_ssl_context, open_url
 
 
-AGENT_VERSION = "1.10.0"
+AGENT_VERSION = "1.11.0"
 DEFAULT_INTERVAL = 60
 REQUEST_TIMEOUT = 15
 MAX_RETRY_INTERVAL = 300

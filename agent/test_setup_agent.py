@@ -5,6 +5,9 @@ import stat
 import tempfile
 import unittest
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from pathlib import Path
 from unittest.mock import patch
 
@@ -122,6 +125,50 @@ class SetupAgentTests(unittest.TestCase):
         self.assertEqual(result, expected)
         self.assertEqual(bootstrap.call_count, 2)
         sleep.assert_called_once_with(15)
+
+    def test_registration_renewal_uses_board_private_key_and_saves_new_token(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            private_key = Ed25519PrivateKey.generate()
+            private_path = Path(temp_dir) / "device.key"
+            private_path.write_bytes(
+                private_key.private_bytes(
+                    encoding=serialization.Encoding.PEM,
+                    format=serialization.PrivateFormat.PKCS8,
+                    encryption_algorithm=serialization.NoEncryption(),
+                )
+            )
+            config_path = Path(temp_dir) / "config.json"
+            config_path.write_text(
+                json.dumps({
+                    "server_url": "https://school-server",
+                    "agent_token": "old-token",
+                    "device_private_key_path": str(private_path),
+                    "ca_certificate_path": "/etc/akilli-tahta-agent/certs/ca.crt",
+                }),
+                encoding="utf-8",
+            )
+            with patch(
+                "agent.setup_agent.request_enrollment",
+                return_value="new-token",
+            ) as enroll:
+                from agent.setup_agent import renew_agent_registration
+                result = renew_agent_registration(
+                    "https://school-server",
+                    "/etc/akilli-tahta-agent/certs/ca.crt",
+                    config_path,
+                )
+            saved = json.loads(config_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(result, "new-token")
+        self.assertEqual(saved["agent_token"], "new-token")
+        self.assertEqual(saved["server_url"], "https://school-server")
+        self.assertEqual(enroll.call_args.kwargs["public_key"],
+                         __import__("base64").b64encode(
+                             private_key.public_key().public_bytes(
+                                 encoding=serialization.Encoding.Raw,
+                                 format=serialization.PublicFormat.Raw,
+                             )
+                         ).decode("ascii"))
 
     def test_accepts_https_server(self):
         result = validate_server_url(
