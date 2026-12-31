@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 import models
 
 from network_scanner import get_local_networks, scan_local_network
+from pxe_network import get_pxe_network_status
 from databases import Base, engine, get_db
 from models import Device
 
@@ -200,6 +201,15 @@ def aglari_listele():
     return {
         "networks": get_local_networks()
     }
+
+
+@app.get(
+    "/pxe/network/status",
+    dependencies=[Depends(verify_admin_token)],
+)
+def pxe_ag_durumu():
+    """PXE için seçilmiş ağ arayüzünü denetler; servis başlatmaz."""
+    return get_pxe_network_status()
 
 
 @app.post(
