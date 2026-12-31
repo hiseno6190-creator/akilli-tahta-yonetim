@@ -1,6 +1,7 @@
 
 import os
 import sys
+import subprocess
 import threading
 import time
 import urllib.request
@@ -56,6 +57,65 @@ import main
 from server_discovery import ServerDiscoveryBroadcaster
 from tls_certificate import ensure_tls_certificate
 
+
+def trust_local_ca_windows(certificate_path, parent):
+    """Kullanıcının onayıyla yerel CA'yı Windows kullanıcı deposuna ekle."""
+    if os.name != "nt":
+        return "CA sertifikası işletim sistemi deposuna otomatik eklenmedi."
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+
+    certificate = x509.load_pem_x509_certificate(
+        Path(certificate_path).read_bytes()
+    )
+    thumbprint = certificate.fingerprint(hashes.SHA1()).hex().upper()
+
+    verify = subprocess.run(
+        ["certutil", "-user", "-verifystore", "Root", thumbprint],
+        capture_output=True,
+        text=True,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+    if verify.returncode == 0:
+        return "HTTPS sertifikası bu Windows kullanıcısı için zaten güvenilir."
+
+    approved = messagebox.askyesno(
+        "Güvenli bağlantı sertifikası",
+        "Bu bilgisayar için uygulamaya özel bir kök sertifika oluşturuldu.\n\n"
+        "Tarayıcıda güvenli HTTPS bağlantısı ve sertifika uyarısı olmadan "
+        "kullanım için bu sertifikayı yalnızca mevcut Windows kullanıcısının "
+        "'Güvenilen Kök Sertifika Yetkilileri' deposuna ekleyelim mi?\n\n"
+        "Bu işlem diğer bilgisayarları veya akıllı tahtaları otomatik olarak "
+        "güvenilir yapmaz.",
+        parent=parent,
+    )
+
+    if not approved:
+        return "Sertifika güven deposuna eklenmedi; tarayıcı uyarı gösterebilir."
+
+    install = subprocess.run(
+        ["certutil", "-user", "-addstore", "-f", "Root", str(certificate_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+    if install.returncode == 0:
+        return "HTTPS sertifikası Windows kullanıcı deposuna eklendi."
+
+    details = (install.stderr or install.stdout or "Bilinmeyen sertifika hatası.").strip()
+    messagebox.showerror(
+        "Sertifika eklenemedi",
+        "Windows sertifika deposuna ekleme başarısız oldu.\n\n" + details,
+        parent=parent,
+    )
+    return "Sertifika eklenemedi; tarayıcı uyarı gösterebilir."
+
+
 tls_files = ensure_tls_certificate(CONFIG_DIR)
 
 server = uvicorn.Server(
@@ -110,8 +170,13 @@ if server_ready:
 
 root = tk.Tk()
 root.title("Akıllı Tahta Yönetim Sistemi")
-root.geometry("410x230")
+root.geometry("410x250")
 root.resizable(False, False)
+
+trust_status = trust_local_ca_windows(
+    tls_files["ca_certificate"],
+    root,
+) if server_ready else "HTTPS sunucusu başlatılamadı."
 
 if server_ready:
     webbrowser.open(local_url)
@@ -129,6 +194,7 @@ if server_ready:
             "Yerel ağ keşif sinyali yayınlanıyor.\n"
             "Sertifika dosyası:\n"
             f"{tls_files['ca_certificate']}\n"
+            f"{trust_status}\n"
             "Uygulamayı kapatmak sunucuyu durdurur."
         ),
         font=("Arial", 9),
