@@ -25,7 +25,13 @@ const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://1
 let activeAdminToken = '';
 
 type Board = {
-  telemetry?: {cpu_percent: number; ram_percent: number; disk_percent: number; ram_gib: number; disk_gib: number; os_release: string; ahenk?: string} | null;
+  telemetry?: {
+    cpu_percent: number; ram_percent: number; disk_percent: number;
+    ram_gib: number; disk_gib: number; os_release: string; ahenk?: string;
+    device_type?: string | null; device_type_confidence?: string | null;
+    device_type_evidence?: string[]; hardware_vendor?: string | null;
+    hardware_model?: string | null; os_codename?: string | null;
+  } | null;
   floor?: string | null;
   classroom?: string | null;
   id: number;
@@ -1022,7 +1028,27 @@ useEffect(() => {
     <td><strong>{board.board_name}</strong></td>
                         <td>{board.mac_address}</td>
                         <td>{board.ip_address || '—'}</td>
-                        <td>{board.telemetry?.os_release || board.operating_system || 'Belirtilmedi'}{board.telemetry && <small style={{display: 'block'}}>CPU %{board.telemetry.cpu_percent} · RAM %{board.telemetry.ram_percent} ({board.telemetry.ram_gib} GB) · Disk %{board.telemetry.disk_percent} ({board.telemetry.disk_gib} GB) · Ahenk: {board.telemetry.ahenk || '—'}</small>}</td>
+                        <td>
+  {board.telemetry?.os_release || board.operating_system || 'Belirtilmedi'}
+  {board.telemetry && (
+    <small style={{display: 'block'}}>
+      {board.telemetry.device_type === 'etap_smartboard'
+        ? 'ETAP akıllı tahta · Yüksek güven'
+        : board.telemetry.device_type === 'pardus_unclassified'
+          ? 'Pardus · Cihaz türü doğrulanamadı'
+          : board.telemetry.device_type === 'unsupported'
+            ? 'Desteklenmeyen işletim sistemi'
+            : 'Cihaz türü bilgisi bekleniyor'}
+    </small>
+  )}
+  {board.telemetry && (
+    <small style={{display: 'block'}}>
+      {board.telemetry.hardware_vendor || 'Üretici bilinmiyor'}
+      {board.telemetry.hardware_model ? ' · ' + board.telemetry.hardware_model : ''}
+      {' · '}CPU %{board.telemetry.cpu_percent} · RAM %{board.telemetry.ram_percent}
+    </small>
+  )}
+</td>
                         <td>
   <span
     className={`status ${
