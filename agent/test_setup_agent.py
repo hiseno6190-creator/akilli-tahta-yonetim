@@ -12,6 +12,7 @@ from agent.setup_agent import (
     create_config,
     validate_server_url,
     prepare_existing_config,
+    find_ca_certificate,
 )
 
 
@@ -36,6 +37,20 @@ class SetupAgentTests(unittest.TestCase):
             encoding="utf-8",
         )
         return str(ca_path)
+
+    def test_find_ca_certificate_uses_environment_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ca_path = self.create_test_ca(temp_dir)
+            with patch.dict(os.environ, {"AKILLI_TAHTA_CA_CERT": ca_path}):
+                self.assertEqual(
+                    find_ca_certificate(),
+                    str(Path(ca_path).resolve()),
+                )
+
+    def test_find_ca_certificate_returns_none_when_missing(self):
+        with patch.dict(os.environ, {"AKILLI_TAHTA_CA_CERT": ""}):
+            with patch("agent.setup_agent.Path.is_file", return_value=False):
+                self.assertIsNone(find_ca_certificate())
 
     def test_accepts_https_server(self):
         result = validate_server_url(
