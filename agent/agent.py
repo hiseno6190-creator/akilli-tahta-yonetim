@@ -522,7 +522,7 @@ def main():
             except IdentityMismatchError:
                 logging.warning("MAC/donanım kimliği değişti. Eski kayıt ve cihaz anahtarı yenilenecek.")
                 prepare_existing_config(Path(args.config).parent)
-                bootstrap_agent()
+                bootstrap_agent(config_directory=Path(args.config).parent)
 
         config = load_config(args.config)
 

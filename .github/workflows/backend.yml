@@ -51,6 +51,10 @@ jobs:
         working-directory: backend
         run: pytest -v test_api.py
 
+      - name: TLS sertifika kalıcılığı testleri
+        working-directory: backend
+        run: pytest -v test_tls_certificate.py
+
       - name: Ağ keşif motoru testleri
         working-directory: backend
         run: pytest -v test_network_scanner.py

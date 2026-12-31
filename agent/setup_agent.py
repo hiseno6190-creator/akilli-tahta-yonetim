@@ -291,7 +291,7 @@ def secure_windows_permissions(directory):
     )
 
 
-def bootstrap_agent(server_url=None):
+def bootstrap_agent(server_url=None, config_directory=None):
     """İlk açılışta sunucuyu bulur ve tahtayı kullanıcı müdahalesi olmadan kaydeder."""
     if os.name != "nt" and os.geteuid() != 0:
         raise RuntimeError("Ajan ilk kaydı yönetici yetkisiyle yapmalıdır.")
@@ -306,7 +306,7 @@ def bootstrap_agent(server_url=None):
         )
     server_url = validate_server_url(server_url)
 
-    config_directory = get_config_directory()
+    config_directory = Path(config_directory or get_config_directory())
     key_directory = Path("/var/lib/akilli-tahta-agent/keys")
     config_directory.mkdir(parents=True, exist_ok=True)
     key_directory.mkdir(parents=True, exist_ok=True)
