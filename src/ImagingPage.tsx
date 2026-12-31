@@ -28,6 +28,8 @@ type Board = {
   operating_system: string | null;
   status: string;
   agent_configured: boolean;
+  device_id_configured: boolean;
+  agent_version: string | null;
   last_seen: string | null;
 };
 
@@ -255,11 +257,42 @@ export default function ImagingPage({
   }
 
   function canImage(board: Board) {
-    return (
+    const verifiedAgent = (
       board.agent_configured &&
+      board.status === 'online' &&
       !!board.last_seen &&
       (board.operating_system || '').trim().toLowerCase() === 'pardus'
     );
+
+    const agentlessInitialImaging = (
+      !board.agent_configured &&
+      !board.device_id_configured &&
+      !board.last_seen &&
+      !board.agent_version
+    );
+
+    return verifiedAgent || agentlessInitialImaging;
+  }
+
+  function eligibilityLabel(board: Board) {
+    if (
+      board.agent_configured &&
+      board.status === 'online' &&
+      (board.operating_system || '').trim().toLowerCase() === 'pardus'
+    ) {
+      return 'Çevrimiçi ajan · Yetkilendirilebilir';
+    }
+
+    if (
+      !board.agent_configured &&
+      !board.device_id_configured &&
+      !board.last_seen &&
+      !board.agent_version
+    ) {
+      return 'İlk imaj için uygun · Ajan henüz yok';
+    }
+
+    return 'Ajan / Pardus doğrulaması gerekli';
   }
 
   async function startDeployment() {
@@ -474,7 +507,7 @@ export default function ImagingPage({
       <div className="section-heading">
         <div>
           <h2>İmajlama yetkilendirmesi</h2>
-          <span>Yalnızca ajanı yapılandırılmış ve Pardus doğrulaması yapılmış tahtalar seçilebilir.</span>
+          <span>İlk imaj için ajansız kayıtlı tahtalar; sonraki imajlar için çevrimiçi ve doğrulanmış Pardus ajanları seçilebilir.</span>
         </div>
       </div>
 
@@ -527,9 +560,9 @@ export default function ImagingPage({
                     <td>{board.operating_system || 'Belirtilmedi'}</td>
                     <td>
                       {eligible ? (
-                        <span className="status online">Yetkilendirilebilir</span>
+                        <span className="status online">{eligibilityLabel(board)}</span>
                       ) : (
-                        <span className="status offline">Ajan / Pardus doğrulaması gerekli</span>
+                        <span className="status offline">{eligibilityLabel(board)}</span>
                       )}
                     </td>
                   </tr>

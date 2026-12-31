@@ -153,6 +153,53 @@ def test_deployment_rejects_unverified_board(
     assert response.status_code == 403
 
 
+def test_deployment_authorizes_agentless_registered_board(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    image_id = create_iso(tmp_path, monkeypatch)
+
+    created = client.post(
+        "/devices",
+        json={
+            "mac_address": "AA:BB:CC:DD:EE:97",
+            "board_name": "İlk Kurulum Tahtası",
+        },
+    )
+    assert created.status_code == 201
+
+    response = client.post(
+        "/imaging/deployments",
+        json={"image_id": image_id, "devices": [created.json()["id"]]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 1
+
+
+def test_deployment_rejects_partial_agent_identity(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    image_id = create_iso(tmp_path, monkeypatch)
+    board_id, _, _ = create_board(client, "AA:BB:CC:DD:EE:98")
+
+    from models import Device
+    with TestingSessionLocal() as db:
+        device = db.query(Device).filter_by(id=board_id).first()
+        device.device_id = None
+        db.commit()
+
+    response = client.post(
+        "/imaging/deployments",
+        json={"image_id": image_id, "devices": [board_id]},
+    )
+
+    assert response.status_code == 403
+
+
 def test_deployment_authorizes_verified_board(
     client,
     tmp_path,

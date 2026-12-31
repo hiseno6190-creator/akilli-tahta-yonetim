@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from databases import get_db
 from models import Device
-from device_policy import is_verified_pardus_device
 from pxe_policy import evaluate_pxe_authorization, normalize_mac
 from pxe_boot_tickets import (
     BOOT_TICKET_TTL_SECONDS,
@@ -72,14 +71,6 @@ def get_authorized_resources(db, mac):
 
     if device is None:
         return None, None, None, "device_not_registered"
-
-    if not is_verified_pardus_device(device):
-        return (
-            None,
-            None,
-            None,
-            "device_not_online_or_verified",
-        )
 
     from imaging import ImageDeployment, ISOImage, ISO_DIR
 

@@ -206,6 +206,53 @@ def test_offline_board_rejected(client, tmp_path):
     assert data["reason"] == "device_not_online_or_verified"
 
 
+def test_agentless_registered_board_receives_initial_imaging_ticket(client, tmp_path):
+    with TestingSessionLocal() as db:
+        device = create_board(
+            db,
+            device_id=None,
+            agent_token_hash=None,
+            operating_system=None,
+            last_seen=None,
+        )
+        image = create_image(db, tmp_path)
+        deployment = create_deployment(db, device, image)
+        expected_id = deployment.deployment_id
+
+    data = authorize(client).json()
+    assert data["authorized"] is True
+    assert data["deployment_id"] == expected_id
+
+    redeemed = redeem(client, data["boot_ticket"])
+    assert redeemed.json()["authorized"] is True
+    assert redeemed.json()["deployment_id"] == expected_id
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        {"device_id": str(uuid.uuid4()), "agent_token_hash": None},
+        {"device_id": None, "agent_token_hash": "orphaned-token-hash"},
+    ],
+)
+def test_partial_agent_identity_cannot_receive_pxe_ticket(client, tmp_path, identity):
+    with TestingSessionLocal() as db:
+        create_board(
+            db,
+            operating_system=None,
+            last_seen=None,
+            **identity,
+        )
+        create_image(db, tmp_path)
+        device = db.query(Device).filter_by(mac_address=MAC).first()
+        image = db.query(ISOImage).first()
+        create_deployment(db, device, image)
+
+    data = authorize(client).json()
+    assert data["authorized"] is False
+    assert data["reason"] == "partial_agent_identity"
+
+
 def test_valid_board_receives_short_lived_ticket(client, tmp_path):
     with TestingSessionLocal() as db:
         _, _, deployment = prepare_valid_board(db, tmp_path)

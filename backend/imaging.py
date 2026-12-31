@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from databases import Base, DATA_DIR, engine, get_db
 from models import Device
 from security import verify_admin_token, verify_agent_token
+from device_policy import is_imaging_eligible_device
 
 
 router = APIRouter(prefix="/imaging", tags=["Imaging"])
@@ -416,16 +417,7 @@ def create_deployments(
     invalid_devices = []
 
     for device in devices:
-        operating_system = (
-            device.operating_system or ""
-        ).strip().casefold()
-
-        if (
-            not device.agent_token_hash
-            or not device.device_id
-            or operating_system != "pardus"
-            or not device.last_seen
-        ):
+        if not is_imaging_eligible_device(device):
             invalid_devices.append(
                 f"{device.board_name} ({device.mac_address})"
             )
@@ -433,8 +425,10 @@ def create_deployments(
     if invalid_devices:
         raise HTTPException(
             403,
-            "İmajlama için ajan kimliği ve Pardus doğrulaması "
-            "gereklidir: " + ", ".join(invalid_devices),
+            "İmajlama için cihazın tamamen ajansız kayıtlı olması "
+            "veya çevrimiçi, doğrulanmış Pardus ajanına sahip olması "
+            "gerekir. Kısmi ajan kimliği kabul edilmez: "
+            + ", ".join(invalid_devices),
         )
 
     active_devices = (

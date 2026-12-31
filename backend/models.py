@@ -63,3 +63,7 @@ class Device(Base):
     @property
     def agent_configured(self):
         return bool(self.agent_token_hash)
+
+    @property
+    def device_id_configured(self):
+        return bool(self.device_id)

@@ -20,6 +20,8 @@ def create_device(**overrides):
         "agent_token_hash": "hashed-agent-token",
         "operating_system": "Pardus",
         "last_seen": datetime.now(timezone.utc),
+        "agent_version": "1.7.0",
+        "public_key": None,
     }
     values.update(overrides)
 
@@ -99,7 +101,7 @@ def test_rejects_missing_agent_identity():
     )
 
     assert result.allowed is False
-    assert result.reason == "agent_identity_missing"
+    assert result.reason == "partial_agent_identity"
 
 
 def test_rejects_unverified_board():
@@ -164,3 +166,63 @@ def test_rejects_deployment_for_another_device():
 
     assert result.allowed is False
     assert result.reason == "device_mismatch"
+
+def test_authorizes_registered_agentless_board_for_initial_imaging():
+    result = evaluate_pxe_authorization(
+        create_device(
+            device_id=None,
+            agent_token_hash=None,
+            operating_system=None,
+            last_seen=None,
+            agent_version=None,
+            public_key=None,
+        ),
+        create_deployment(),
+        MAC,
+    )
+
+    assert result.allowed is True
+    assert result.reason == "authorized_agentless_initial_imaging"
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        {"device_id": "device-uuid-001", "agent_token_hash": None},
+        {"device_id": None, "agent_token_hash": "hashed-agent-token"},
+    ],
+)
+def test_rejects_partial_agent_identity(identity):
+    values = {
+        "device_id": None,
+        "agent_token_hash": None,
+        "operating_system": None,
+        "last_seen": None,
+        "agent_version": None,
+        "public_key": None,
+    }
+    values.update(identity)
+
+    result = evaluate_pxe_authorization(
+        create_device(**values),
+        create_deployment(),
+        MAC,
+    )
+
+    assert result.allowed is False
+    assert result.reason == "partial_agent_identity"
+
+
+def test_rejects_offline_agented_board():
+    result = evaluate_pxe_authorization(
+        create_device(
+            last_seen=datetime.now(timezone.utc).replace(
+                year=datetime.now(timezone.utc).year - 1
+            )
+        ),
+        create_deployment(),
+        MAC,
+    )
+
+    assert result.allowed is False
+    assert result.reason == "device_not_online_or_verified"
