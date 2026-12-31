@@ -515,7 +515,7 @@ def main():
 
         if not Path(args.config).is_file():
             logging.info("İlk açılış algılandı; otomatik sunucu kaydı başlatılıyor.")
-            bootstrap_agent()
+            bootstrap_agent(config_directory=Path(args.config).parent)
         else:
             try:
                 load_config(args.config)
