@@ -529,8 +529,12 @@ def cihaz_yedegini_yukle(
 
 
 from operations import router as operations_router
+from imaging import router as imaging_router
+from pxe_api import router as pxe_router
 
 app.include_router(operations_router)
+app.include_router(imaging_router)
+app.include_router(pxe_router)
 
 
 if FRONTEND_DIR.exists():
