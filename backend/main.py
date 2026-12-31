@@ -378,6 +378,12 @@ def ajan_anahtari_olustur(
             detail="Cihaz bulunamadı.",
         )
 
+    if cihaz.client_auth_blocked or cihaz.client_cert_revoked_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sertifikası iptal edilmiş tahta için manuel token verilemez. Yönetici yeniden kayda izin vermeli ve tahta otomatik mTLS kaydını tamamlamalıdır.",
+        )
+
     token, token_hash = create_agent_token()
     cihaz.agent_token_hash = token_hash
 
