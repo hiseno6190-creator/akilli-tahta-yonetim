@@ -112,7 +112,6 @@ def request_enrollment(
     payload = {
         "mac_address": identity["mac_address"],
         "device_id": identity["device_id"],
-        "public_key": identity["public_key"],
         "enrollment_code": enrollment_code,
         "agent_version": "1.7.0",
     }
@@ -153,7 +152,7 @@ def request_enrollment(
 
     if not isinstance(token, str) or not token:
         raise RuntimeError(
-            "Sunucu geçerli ajan anahtarı döndürmedi."
+            "Sunucu geçerli ajan token'ı döndürmedi."
         )
 
     return token
@@ -169,7 +168,7 @@ def create_config(
     directory = Path(directory)
 
     if not token or not token.strip():
-        raise ValueError("Ajan anahtarı boş olamaz.")
+        raise ValueError("Ajan token'ı boş olamaz.")
 
     if isinstance(interval, bool) or not isinstance(interval, int):
         raise ValueError("Bağlantı aralığı geçersiz.")
@@ -389,7 +388,7 @@ def main():
     print()
     print("GÜVENLİ AJAN KAYDI BAŞARILI")
     print(f"Ayar dosyası: {config_path}")
-    print("Tahtaya özel ajan anahtarı güvenli şekilde kaydedildi.")
+    print("Tahtaya özel ajan token'ı güvenli şekilde kaydedildi.")
 
     return 0
 
