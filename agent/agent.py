@@ -13,15 +13,18 @@ from pathlib import Path
 from urllib.parse import quote, urlencode, urlparse
 
 from agent.identity import get_device_identity
+from agent.discovery import discover_server
 from agent.setup_agent import validate_server_url
 from agent.telemetry import collect, get_operating_system_name
 from agent.transport import create_ssl_context, open_url
 
 
-AGENT_VERSION = "1.9.0"
+AGENT_VERSION = "1.10.0"
 DEFAULT_INTERVAL = 60
 REQUEST_TIMEOUT = 15
 MAX_RETRY_INTERVAL = 300
+DISCOVERY_INTERVAL_SECONDS = 300
+DISCOVERY_TIMEOUT_SECONDS = 12
 
 
 class IdentityMismatchError(ValueError):
@@ -159,6 +162,86 @@ def get_local_ip(server_url):
         return sock.getsockname()[0]
     finally:
         sock.close()
+
+
+def save_discovered_server_url(config_path, server_url):
+    """Doğrulanmış yeni sunucu adresini mevcut ajan ayarlarına atomik kaydeder."""
+    if not config_path:
+        return
+
+    path = Path(config_path)
+    with path.open("r", encoding="utf-8") as file:
+        config = json.load(file)
+
+    if not isinstance(config, dict):
+        raise ValueError("Ajan ayar dosyası geçersiz; sunucu adresi kaydedilmedi.")
+
+    config["server_url"] = server_url
+    temporary_path = path.with_name(path.name + ".discovery.tmp")
+
+    try:
+        with temporary_path.open("w", encoding="utf-8") as file:
+            json.dump(config, file, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+
+        if os.name != "nt":
+            os.chmod(temporary_path, 0o600)
+
+        os.replace(temporary_path, path)
+    except Exception:
+        try:
+            temporary_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def rediscover_server(
+    current_server_url,
+    ca_certificate_path,
+    config_path=None,
+    timeout=DISCOVERY_TIMEOUT_SECONDS,
+):
+    """Yeni duyuruyu bulur; yalnızca kayıtlı CA ile HTTPS doğrulanırsa adresi değiştirir."""
+    discovered_url = discover_server(timeout=timeout)
+    if not discovered_url:
+        return current_server_url, create_ssl_context(
+            current_server_url,
+            ca_certificate_path,
+        ), False
+
+    discovered_url = validate_server_url(discovered_url)
+    ssl_context = create_ssl_context(
+        discovered_url,
+        ca_certificate_path,
+    )
+
+    health_request = urllib.request.Request(
+        discovered_url + "/health",
+        headers={"Cache-Control": "no-cache"},
+        method="GET",
+    )
+    with open_url(
+        health_request,
+        timeout=REQUEST_TIMEOUT,
+        ssl_context=ssl_context,
+    ) as response:
+        if response.status != 200:
+            raise RuntimeError(
+                "Yeni keşfedilen sunucu HTTPS sağlık kontrolünden geçemedi."
+            )
+
+    changed = discovered_url != current_server_url
+    if changed:
+        save_discovered_server_url(config_path, discovered_url)
+        logging.info(
+            "Yönetim sunucusunun yeni adresi güvenli biçimde doğrulandı: %s",
+            discovered_url,
+        )
+
+    return discovered_url, ssl_context, changed
 
 
 def send_heartbeat(server_url, token, ssl_context=None):
@@ -416,22 +499,39 @@ def poll_operations(
         )
 
 
-def run_agent(config):
+def run_agent(config, config_path=None):
     server_url = config["server_url"]
     token = config["agent_token"]
     interval = config["interval_seconds"]
+    ca_certificate_path = config.get("ca_certificate_path")
 
     ssl_context = create_ssl_context(
         server_url,
-        config.get("ca_certificate_path"),
+        ca_certificate_path,
     )
 
     retry_interval = interval
+    next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
 
     logging.info("Akıllı Tahta Ajanı başlatıldı.")
     logging.info("Ajan sürümü: %s", AGENT_VERSION)
+    logging.info("Sunucu adresi: %s", server_url)
 
     while True:
+        now = time.monotonic()
+        if now >= next_discovery_at:
+            try:
+                server_url, ssl_context, _ = rediscover_server(
+                    server_url,
+                    ca_certificate_path,
+                    config_path=config_path,
+                )
+            except Exception:
+                logging.exception(
+                    "Periyodik sunucu keşfi başarısız; mevcut güvenli adres korunuyor."
+                )
+            next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
+
         try:
             result = send_heartbeat(
                 server_url,
@@ -457,10 +557,25 @@ def run_agent(config):
                 error.code,
             )
 
+            if error.code not in (401, 403, 409):
+                try:
+                    server_url, ssl_context, changed = rediscover_server(
+                        server_url,
+                        ca_certificate_path,
+                        config_path=config_path,
+                    )
+                    if changed:
+                        retry_interval = interval
+                except Exception:
+                    logging.exception(
+                        "HTTP hatası sonrası sunucu yeniden keşfedilemedi."
+                    )
+
             retry_interval = min(
                 max(retry_interval * 2, interval),
                 MAX_RETRY_INTERVAL,
             )
+            next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
 
         except (
             urllib.error.URLError,
@@ -474,10 +589,24 @@ def run_agent(config):
                 error,
             )
 
+            try:
+                server_url, ssl_context, changed = rediscover_server(
+                    server_url,
+                    ca_certificate_path,
+                    config_path=config_path,
+                )
+                if changed:
+                    retry_interval = interval
+            except Exception:
+                logging.exception(
+                    "Bağlantı kopması sonrası sunucu yeniden keşfedilemedi."
+                )
+
             retry_interval = min(
                 max(retry_interval * 2, interval),
                 MAX_RETRY_INTERVAL,
             )
+            next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
 
         except Exception:
             logging.exception(
@@ -537,7 +666,7 @@ def main():
         logging.error("Otomatik başlangıç/kayıt tamamlanamadı: %s", error)
         raise SystemExit(1) from error
 
-    run_agent(config)
+    run_agent(config, config_path=args.config)
 
 
 if __name__ == "__main__":

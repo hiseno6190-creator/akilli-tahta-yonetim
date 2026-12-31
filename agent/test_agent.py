@@ -10,6 +10,7 @@ from agent.agent import (
     get_local_ip,
     load_config,
     send_heartbeat,
+    rediscover_server,
 )
 
 
@@ -166,6 +167,77 @@ class AgentTests(unittest.TestCase):
             payload["ip_address"],
             "192.168.1.20"
         )
+
+    @patch("agent.agent.discover_server", return_value="https://192.168.1.25:8000")
+    @patch("agent.agent.create_ssl_context", return_value="verified-context")
+    @patch("agent.agent.open_url")
+    def test_rediscovery_switches_only_after_verified_health_check(
+        self, mock_open_url, mock_context, mock_discover
+    ):
+        response = MagicMock()
+        response.status = 200
+        response.__enter__.return_value = response
+        response.__exit__.return_value = None
+        mock_open_url.return_value = response
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text(json.dumps({
+                "server_url": "https://192.168.1.10:8000",
+                "agent_token": "keep-this-token",
+                "ca_certificate_path": "/etc/akilli-tahta-agent/certs/ca.crt",
+            }), encoding="utf-8")
+
+            url, context, changed = rediscover_server(
+                "https://192.168.1.10:8000",
+                "/etc/akilli-tahta-agent/certs/ca.crt",
+                config_path=path,
+            )
+
+            saved = json.loads(path.read_text(encoding="utf-8"))
+
+        self.assertEqual(url, "https://192.168.1.25:8000")
+        self.assertEqual(context, "verified-context")
+        self.assertTrue(changed)
+        self.assertEqual(saved["server_url"], url)
+        self.assertEqual(saved["agent_token"], "keep-this-token")
+        mock_discover.assert_called_once()
+
+    @patch("agent.agent.discover_server", return_value="https://192.168.1.25:8000")
+    @patch("agent.agent.create_ssl_context", side_effect=ValueError("CA doğrulaması başarısız"))
+    def test_rediscovery_rejects_server_with_untrusted_certificate(
+        self, mock_context, mock_discover
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text(json.dumps({
+                "server_url": "https://192.168.1.10:8000",
+                "agent_token": "keep-this-token",
+            }), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "CA doğrulaması başarısız"):
+                rediscover_server(
+                    "https://192.168.1.10:8000",
+                    "/path/to/school-ca.crt",
+                    config_path=path,
+                )
+
+            saved = json.loads(path.read_text(encoding="utf-8"))
+
+        self.assertEqual(saved["server_url"], "https://192.168.1.10:8000")
+
+    @patch("agent.agent.discover_server", return_value=None)
+    @patch("agent.agent.create_ssl_context", return_value="current-context")
+    def test_rediscovery_keeps_current_server_when_no_announcement(
+        self, mock_context, mock_discover
+    ):
+        url, context, changed = rediscover_server(
+            "https://192.168.1.10:8000",
+            "/path/to/school-ca.crt",
+        )
+        self.assertEqual(url, "https://192.168.1.10:8000")
+        self.assertEqual(context, "current-context")
+        self.assertFalse(changed)
 
     def test_pardus_operating_system_detection(self):
         from unittest.mock import patch
