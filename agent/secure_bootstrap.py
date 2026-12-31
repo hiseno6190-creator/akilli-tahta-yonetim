@@ -6,6 +6,7 @@ an active on-path attacker during that first contact could supply a different CA
 import base64
 import os
 import ssl
+import subprocess
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
@@ -147,5 +148,25 @@ def ensure_ca_certificate(server_url, config_directory, existing_ca_path=None):
 
     if not pin_path.exists():
         _write_file(pin_path, (fingerprint + "\n").encode("ascii"), 0o600)
+
+    # Pardus sistem CA deposuna da ekle; ajan kendi CA dosyasıyla
+    # bağlantı doğrulamasını ayrıca sürdürür.
+    if os.name != "nt" and os.geteuid() == 0:
+        system_ca_dir = Path("/usr/local/share/ca-certificates")
+        system_ca_dir.mkdir(parents=True, exist_ok=True)
+        system_ca_path = system_ca_dir / "akilli-tahta-local-ca.crt"
+        if system_ca_path.resolve() != certificate_path.resolve():
+            _write_file(system_ca_path, certificate_path.read_bytes(), 0o644)
+        result = subprocess.run(
+            ["update-ca-certificates"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                result.stderr.strip()
+                or "CA sertifikası Pardus güven deposuna yüklenemedi."
+            )
 
     return str(certificate_path.resolve())
