@@ -59,9 +59,6 @@ from tls_certificate import ensure_tls_certificate
 from mtls_server import create_mtls_server_context, write_certificate_revocation_list
 from databases import SessionLocal
 from models import RevokedClientCertificate
-from mtls_server import create_mtls_server_context, write_certificate_revocation_list
-from databases import SessionLocal
-from models import RevokedClientCertificate
 
 
 def trust_local_ca_windows(certificate_path, parent):
@@ -126,9 +123,6 @@ tls_files = ensure_tls_certificate(CONFIG_DIR)
 with SessionLocal() as db:
     revoked_rows = db.query(RevokedClientCertificate.serial, RevokedClientCertificate.revoked_at).all()
 write_certificate_revocation_list(CONFIG_DIR, revoked_rows)
-with SessionLocal() as db:
-    revoked_rows = db.query(RevokedClientCertificate.serial, RevokedClientCertificate.revoked_at).all()
-write_certificate_revocation_list(CONFIG_DIR, revoked_rows)
 
 server = uvicorn.Server(
     uvicorn.Config(
@@ -147,23 +141,6 @@ server_thread = threading.Thread(
     daemon=True,
 )
 server_thread.start()
-
-agent_server = uvicorn.Server(
-    uvicorn.Config(
-        main.app,
-        host="0.0.0.0",
-        port=8001,
-        ssl_context_factory=lambda config, default_factory: create_mtls_server_context(
-            CONFIG_DIR,
-            tls_files["certificate"],
-            tls_files["private_key"],
-        ),
-        log_level="warning",
-        log_config=None,
-    )
-)
-agent_server_thread = threading.Thread(target=agent_server.run, daemon=True)
-agent_server_thread.start()
 
 # Tahta ajanları için ayrı ve zorunlu istemci sertifikalı TLS bağlantı noktası.
 agent_server = uvicorn.Server(
