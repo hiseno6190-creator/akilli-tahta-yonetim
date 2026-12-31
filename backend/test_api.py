@@ -847,6 +847,7 @@ def test_network_discovery_does_not_register_devices(client, monkeypatch):
 def test_agent_api_rejects_non_mtls_listener(client):
     response = client.post(
         "/agent/heartbeat",
+        headers={"Host": "testserver:8001"},
         json={
             "device_id": "88888888-8888-4888-8888-888888888888",
             "mac_address": "AA:BB:CC:DD:EE:88",

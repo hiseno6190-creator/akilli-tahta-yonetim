@@ -150,8 +150,10 @@ async def require_mtls_for_agent_traffic(request: Request, call_next):
     path = request.url.path
     bootstrap_paths = {"/agent/enroll/challenge", "/agent/enroll"}
     is_agent_api = path.startswith("/agent/") or path.startswith("/imaging/agent/")
+    listener = request.scope.get("server")
+    listener_port = listener[1] if isinstance(listener, (tuple, list)) and len(listener) > 1 else None
     if is_agent_api and path not in bootstrap_paths:
-        if request.url.port != 8001:
+        if listener_port != 8001:
             return JSONResponse(
                 status_code=426,
                 content={"detail": "Ajan API trafiği istemci sertifikası zorunlu mTLS bağlantı noktasını kullanmalıdır."},
