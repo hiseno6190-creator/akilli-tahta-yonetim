@@ -52,6 +52,27 @@ def validate_server_url(server_url):
     return server_url.rstrip("/")
 
 
+def find_ca_certificate():
+    """Kurulum paketine veya sistem deposuna eklenmiş okul CA sertifikasını bulur."""
+    candidates = [
+        os.getenv("AKILLI_TAHTA_CA_CERT"),
+        "/etc/akilli-tahta-agent/certs/ca.crt",
+        "/usr/local/share/ca-certificates/akilli-tahta-local-ca.crt",
+        "/opt/akilli-tahta/certs/ca.crt",
+        str(Path.cwd() / "ca.crt"),
+        str(Path.cwd() / "certs" / "ca.crt"),
+    ]
+
+    for candidate in candidates:
+        if not candidate:
+            continue
+        path = Path(candidate).expanduser()
+        if path.is_file():
+            return str(path.resolve())
+
+    return None
+
+
 def prepare_existing_config(directory=None):
     directory = Path(directory or get_config_directory())
     config_path = directory / "config.json"
@@ -334,24 +355,17 @@ def main():
         ca_certificate_path = None
 
         if urlparse(server_url).scheme == "https":
-            ca_certificate_path = input(
-                "Sunucudan güvenilir yolla kopyalanan "
-                "ca.crt dosyasının tam yolu: "
-            ).strip()
+            ca_certificate_path = find_ca_certificate()
 
             if not ca_certificate_path:
-                raise ValueError(
-                    "HTTPS için CA sertifikası gereklidir."
+                raise RuntimeError(
+                    "Okulun güvenilir CA sertifikası kurulum paketinde "
+                    "veya sistem deposunda bulunamadı. Güvenlik nedeniyle "
+                    "sertifikasız bağlantı kurulmadı."
                 )
 
-            ca_certificate_path = str(
-                Path(ca_certificate_path).expanduser().resolve()
-            )
-
-            create_ssl_context(
-                server_url,
-                ca_certificate_path,
-            )
+            print("Okulun güvenilir sertifikası otomatik bulundu.")
+            create_ssl_context(server_url, ca_certificate_path)
 
         enrollment_code = getpass.getpass(
             "Panelden oluşturulan tek kullanımlık kayıt kodu: "
