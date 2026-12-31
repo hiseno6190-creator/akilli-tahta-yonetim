@@ -27,8 +27,8 @@ if [[ "$MODE" == "--image-build" ]]; then
     IMAGE_BUILD=true
 fi
 
-echo "Akıllı Tahta Ajanı Güvenli Pardus Kurulumu"
-echo "-------------------------------------------"
+echo "Akıllı Tahta Ajanı Pardus Kurulumu"
+echo "-----------------------------------"
 
 if [[ "${EUID}" -ne 0 ]]; then
     echo "HATA: Kurulumu sudo ile çalıştırmalısınız."
@@ -76,12 +76,12 @@ if [[ "$IMAGE_BUILD" == true ]]; then
        [[ -e /var/lib/akilli-tahta-agent/identity.json.tmp ]] || \
        [[ -e /etc/akilli-tahta-agent/config.json.tmp ]]; then
         echo "HATA: İmaj hazırlama ortamında eski ajan kimliği veya ayarı bulundu."
-        echo "Ortak kimlik ya da ajan anahtarı ISO'ya gömülmeyecek."
+        echo "Ortak kimlik ya da ajan token'ı ISO'ya gömülmeyecek."
         echo "Temiz bir Pardus imajında tekrar deneyin."
         exit 1
     fi
 
-    echo "ISO hazırlama modu: Tahta kimliği ve ajan anahtarı oluşturulmayacak."
+    echo "ISO hazırlama modu: Tahta kimliği ve ajan token'ı oluşturulmayacak."
 fi
 
 echo "[1/7] Paket listeleri güncelleniyor..."
@@ -91,7 +91,6 @@ echo "[2/7] Gerekli sistem paketleri kuruluyor..."
 apt-get install -y \
     python3 \
     python3-psutil \
-    python3-cryptography \
     ethtool \
     efibootmgr \
     mokutil
@@ -149,9 +148,9 @@ cd "$APP_DIR"
 python3 -m compileall -q agent
 
 python3 -c \
-    "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; Ed25519PrivateKey.generate()" \
+    "from agent.identity import is_valid_mac; assert is_valid_mac('aa:bb:cc:dd:ee:01')" \
     || {
-        echo "HATA: Ed25519 anahtar üretimi çalışmıyor."
+        echo "HATA: Ajan kimlik modülü çalışmıyor."
         exit 1
     }
 
@@ -160,10 +159,8 @@ if [[ "$IMAGE_BUILD" == true ]]; then
     echo "ISO HAZIRLIĞI TAMAMLANDI"
     echo "Ajan dosyaları yerleştirildi."
     echo "Sunucu keşif modülü yerleştirildi."
-    echo "Kriptografik anahtar desteği kuruldu."
     echo "Tahtaya özel kimlik oluşturulmadı."
-    echo "Özel anahtar oluşturulmadı."
-    echo "Ajan anahtarı oluşturulmadı."
+    echo "Ajan token'ı oluşturulmadı."
     echo "Ajan servisi etkinleştirilmedi."
     echo
     echo "Gerçek tahtada ilk açılıştan sonra şu komutu çalıştırın:"
