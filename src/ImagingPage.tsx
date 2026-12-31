@@ -286,16 +286,16 @@ export default function ImagingPage({
       return 'Ajan yok · İlk imaj için yönetici onayıyla uygun';
     }
 
+    if (!board.agent_configured && board.public_key_configured) {
+      return 'Eski cihaz anahtarı kaydı var · Yeniden kayıt gerekli';
+    }
+
     if (!board.agent_configured) {
       return 'Ajan anahtarı oluşturulmamış';
     }
 
     if (!board.device_id_configured) {
       return 'Ajan kaydı eksik · Cihaz UUID kimliği yok';
-    }
-
-    if (board.public_key_configured) {
-      return 'Eski cihaz anahtarı kaydı var · Yeniden kayıt gerekli';
     }
 
     if (board.status !== 'online' || !board.last_seen) {
