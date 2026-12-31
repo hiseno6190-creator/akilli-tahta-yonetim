@@ -60,8 +60,8 @@ def make_payload(mac, device_id=None, public_key=None, private_key=None, challen
 
 def test_unknown_board_is_automatically_registered():
     client = setup_client()
-    payload, _ = make_payload("AA:BB:CC:DD:EE:71")
-    client.get("/agent/enroll/challenge")
+    challenge_id = client.get("/agent/enroll/challenge").json()["challenge_id"]
+    payload, _ = make_payload("AA:BB:CC:DD:EE:71", challenge_id=challenge_id)
     response = client.post("/agent/enroll", json=payload)
     assert response.status_code == 200
     assert response.json()["agent_token"]
@@ -78,8 +78,8 @@ def test_existing_board_keeps_name_and_registers_automatically():
     with TestingSessionLocal() as db:
         db.add(device)
         db.commit()
-    payload, _ = make_payload("AA:BB:CC:DD:EE:72")
-    client.get("/agent/enroll/challenge")
+    challenge_id = client.get("/agent/enroll/challenge").json()["challenge_id"]
+    payload, _ = make_payload("AA:BB:CC:DD:EE:72", challenge_id=challenge_id)
     response = client.post("/agent/enroll", json=payload)
     assert response.status_code == 200
     assert response.json()["board_name"] == "Fen Laboratuvarı"
@@ -87,22 +87,22 @@ def test_existing_board_keeps_name_and_registers_automatically():
 def test_same_device_id_cannot_be_registered_to_two_boards():
     client = setup_client()
     shared_id = str(uuid.uuid4())
-    first_payload, _ = make_payload("AA:BB:CC:DD:EE:73", shared_id)
-    client.get("/agent/enroll/challenge")
+    challenge_id = client.get("/agent/enroll/challenge").json()["challenge_id"]
+    first_payload, _ = make_payload("AA:BB:CC:DD:EE:73", shared_id, challenge_id=challenge_id)
     first = client.post("/agent/enroll", json=first_payload)
     assert first.status_code == 200
-    second_payload, _ = make_payload("AA:BB:CC:DD:EE:74", shared_id)
-    client.get("/agent/enroll/challenge")
+    challenge_id = client.get("/agent/enroll/challenge").json()["challenge_id"]
+    second_payload, _ = make_payload("AA:BB:CC:DD:EE:74", shared_id, challenge_id=challenge_id)
     second = client.post("/agent/enroll", json=second_payload)
     assert second.status_code == 409
 
 def test_registered_board_rejects_changed_device_key():
     client = setup_client()
-    payload, _ = make_payload("AA:BB:CC:DD:EE:75")
-    client.get("/agent/enroll/challenge")
+    challenge_id = client.get("/agent/enroll/challenge").json()["challenge_id"]
+    payload, _ = make_payload("AA:BB:CC:DD:EE:75", challenge_id=challenge_id)
     assert client.post("/agent/enroll", json=payload).status_code == 200
-    changed, _ = make_payload("AA:BB:CC:DD:EE:75", device_id=payload["device_id"])
-    client.get("/agent/enroll/challenge")
+    challenge_id = client.get("/agent/enroll/challenge").json()["challenge_id"]
+    changed, _ = make_payload("AA:BB:CC:DD:EE:75", device_id=payload["device_id"], challenge_id=challenge_id)
     assert client.post("/agent/enroll", json=changed).status_code == 409
 
 def test_invalid_mac_is_rejected():
@@ -118,21 +118,21 @@ def test_public_key_is_required_and_validated():
     payload, _ = make_payload("AA:BB:CC:DD:EE:76")
     payload.pop("public_key")
     assert client.post("/agent/enroll", json=payload).status_code == 422
-    payload = make_payload("AA:BB:CC:DD:EE:77", public_key="invalid")
+    payload = make_payload("AA:BB:CC:DD:EE:77", public_key="invalid")[0]
     assert client.post("/agent/enroll", json=payload).status_code == 422
 
 
 def test_enrollment_rejects_replayed_challenge():
     client = setup_client()
-    payload, _ = make_payload("AA:BB:CC:DD:EE:78")
-    client.get("/agent/enroll/challenge")
+    challenge_id = client.get("/agent/enroll/challenge").json()["challenge_id"]
+    payload, _ = make_payload("AA:BB:CC:DD:EE:78", challenge_id=challenge_id)
     assert client.post("/agent/enroll", json=payload).status_code == 200
     assert client.post("/agent/enroll", json=payload).status_code == 401
 
 
 def test_enrollment_rejects_invalid_signature():
     client = setup_client()
-    payload, _ = make_payload("AA:BB:CC:DD:EE:79")
-    client.get("/agent/enroll/challenge")
+    challenge_id = client.get("/agent/enroll/challenge").json()["challenge_id"]
+    payload, _ = make_payload("AA:BB:CC:DD:EE:79", challenge_id=challenge_id)
     payload["signature"] = base64.b64encode(b"X" * 64).decode("ascii")
     assert client.post("/agent/enroll", json=payload).status_code == 401
