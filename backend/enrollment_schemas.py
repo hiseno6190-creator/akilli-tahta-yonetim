@@ -13,7 +13,6 @@ class EnrollmentCodeRequest(BaseModel):
 class AgentEnrollmentRequest(BaseModel):
     mac_address: str
     device_id: UUID
-    enrollment_code: str = Field(min_length=16, max_length=100)
     agent_version: str = Field(min_length=1, max_length=30)
     public_key: str = Field(min_length=44, max_length=44)
 

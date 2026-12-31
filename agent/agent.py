@@ -18,7 +18,7 @@ from agent.telemetry import collect, get_operating_system_name
 from agent.transport import create_ssl_context, open_url
 
 
-AGENT_VERSION = "1.7.0"
+AGENT_VERSION = "1.9.0"
 DEFAULT_INTERVAL = 60
 REQUEST_TIMEOUT = 15
 MAX_RETRY_INTERVAL = 300
@@ -507,6 +507,11 @@ def main():
     )
 
     try:
+        if not Path(args.config).is_file():
+            logging.info("İlk açılış algılandı; otomatik sunucu kaydı başlatılıyor.")
+            from agent.setup_agent import bootstrap_agent
+            bootstrap_agent()
+
         config = load_config(args.config)
 
     except (
@@ -514,8 +519,11 @@ def main():
         ValueError,
         json.JSONDecodeError,
         RuntimeError,
+        urllib.error.URLError,
+        subprocess.CalledProcessError,
     ) as error:
-        parser.error(f"Ajan ayarları okunamadı: {error}")
+        logging.error("Otomatik başlangıç/kayıt tamamlanamadı: %s", error)
+        raise SystemExit(1) from error
 
     run_agent(config)
 

@@ -27,7 +27,7 @@ StateDirectoryMode=0700
 
 NoNewPrivileges=true
 ProtectSystem=full
-ReadWritePaths=/etc/akilli-tahta-agent /etc/systemd/system
+ReadWritePaths=/etc/akilli-tahta-agent /var/lib/akilli-tahta-agent /usr/local/share/ca-certificates /etc/ssl/certs /etc/systemd/system
 ProtectHome=true
 PrivateTmp=true
 

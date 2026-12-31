@@ -1,5 +1,4 @@
 import argparse
-import getpass
 import json
 import os
 import subprocess
@@ -121,7 +120,6 @@ def prepare_existing_config(directory=None):
 
 def request_enrollment(
     server_url,
-    enrollment_code,
     ca_certificate_path=None,
     public_key=None,
 ):
@@ -135,7 +133,6 @@ def request_enrollment(
     payload = {
         "mac_address": identity["mac_address"],
         "device_id": identity["device_id"],
-        "enrollment_code": enrollment_code,
         "agent_version": "1.8.0",
         "public_key": public_key,
     }
@@ -294,17 +291,60 @@ def secure_windows_permissions(directory):
     )
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="Akıllı Tahta Güvenli Ajan Kaydı"
+def bootstrap_agent(server_url=None):
+    """İlk açılışta sunucuyu bulur ve tahtayı kullanıcı müdahalesi olmadan kaydeder."""
+    if os.name != "nt" and os.geteuid() != 0:
+        raise RuntimeError("Ajan ilk kaydı yönetici yetkisiyle yapmalıdır.")
+    if os.name == "nt":
+        raise RuntimeError("Bu otomatik kayıt yalnızca Pardus ajanı içindir.")
+
+    if not server_url:
+        server_url = discover_server(timeout=60)
+    if not server_url:
+        raise RuntimeError(
+            "Yerel ağda yönetim sunucusu bulunamadı; ağ hazır olduğunda yeniden denenecek."
+        )
+    server_url = validate_server_url(server_url)
+
+    config_directory = get_config_directory()
+    key_directory = Path("/var/lib/akilli-tahta-agent/keys")
+    config_directory.mkdir(parents=True, exist_ok=True)
+    key_directory.mkdir(parents=True, exist_ok=True)
+    os.chmod(config_directory, 0o700)
+    os.chmod(key_directory, 0o700)
+
+    ca_certificate_path = ensure_ca_certificate(
+        server_url,
+        config_directory,
+        existing_ca_path=find_ca_certificate(),
+    )
+    device_keys = ensure_device_keypair(key_directory)
+
+    token = request_enrollment(
+        server_url,
+        ca_certificate_path=ca_certificate_path,
+        public_key=device_keys["public_key"],
     )
 
+    config_path = create_config(
+        config_directory,
+        server_url,
+        token,
+        ca_certificate_path=ca_certificate_path,
+        device_private_key_path=device_keys["private_key_path"],
+    )
+    return config_path
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Akıllı Tahta otomatik ajan kaydı"
+    )
     parser.add_argument(
         "--prepare-install",
         action="store_true",
         help="Mevcut ayarın bu tahtaya ait olduğunu kontrol et.",
     )
-
     args = parser.parse_args()
 
     if args.prepare_install:
@@ -313,108 +353,29 @@ def main():
         except (OSError, RuntimeError, ValueError) as error:
             print(f"Güvenlik kontrolü başarısız: {error}")
             return 2
-
         if result == "matching":
-            print(
-                "Mevcut ajan ayarı bu MAC adresiyle eşleşiyor."
-            )
+            print("Mevcut ajan ayarı bu tahtaya ait.")
             return 0
-
         if result == "removed_stale":
-            print("Eski tahtaya ait ajan ayarı silindi.")
+            print("Başka tahtaya ait eski ajan ayarı kaldırıldı.")
         else:
-            print("Bu tahta için henüz ajan ayarı bulunmuyor.")
-
+            print("İlk açılışta otomatik kayıt yapılacak.")
         return 1
-
-    print("Akıllı Tahta Güvenli Ajan Kaydı")
-    print("--------------------------------")
-
-    if os.name != "nt" and os.geteuid() != 0:
-        print("Pardus kaydı yönetici yetkisi gerektirir.")
-        return 1
-
-    if os.name == "nt":
-        print("Bu kurulum yalnızca Pardus ajanı içindir.")
-        return 1
-
-    server_url = input(
-        "Yönetim sunucusu adresi "
-        "(otomatik keşif için boş bırakın): "
-    ).strip()
 
     try:
-        if not server_url:
-            print("Yerel ağda yönetim sunucusu aranıyor...")
-            server_url = discover_server(timeout=20)
-
-            if not server_url:
-                raise RuntimeError(
-                    "20 saniye içinde uygun yönetim sunucusu bulunamadı."
-                )
-
-            print(f"Sunucu bulundu: {server_url}")
-
-        server_url = validate_server_url(server_url)
-
-        config_directory = get_config_directory()
-        key_directory = Path("/var/lib/akilli-tahta-agent/keys")
-        config_directory.mkdir(parents=True, exist_ok=True)
-        key_directory.mkdir(parents=True, exist_ok=True)
-        os.chmod(config_directory, 0o700)
-        os.chmod(key_directory, 0o700)
-
-        ca_certificate_path = ensure_ca_certificate(
-            server_url,
-            config_directory,
-            existing_ca_path=find_ca_certificate(),
-        )
-        if ca_certificate_path:
-            print("Sunucu sertifikası otomatik doğrulandı ve kaydedildi.")
-
-        device_keys = ensure_device_keypair(key_directory)
-        print("Bu tahtaya özel Ed25519 anahtar çifti hazırlandı.")
-
-        enrollment_code = getpass.getpass(
-            "Panelden oluşturulan tek kullanımlık kayıt kodu: "
-        ).strip()
-
-        if not enrollment_code:
-            raise ValueError("Kayıt kodu boş olamaz.")
-
-        token = request_enrollment(
-            server_url,
-            enrollment_code,
-            ca_certificate_path,
-            public_key=device_keys["public_key"],
-        )
-
-        config_path = create_config(
-            get_config_directory(),
-            server_url,
-            token,
-            ca_certificate_path=ca_certificate_path,
-            device_private_key_path=device_keys["private_key_path"],
-        )
-
-        if os.name == "nt":
-            secure_windows_permissions(config_path.parent)
-
+        print("Yönetim sunucusu otomatik aranıyor...")
+        config_path = bootstrap_agent()
+        print(f"Otomatik ajan kaydı tamamlandı: {config_path}")
+        return 0
     except (
         OSError,
         ValueError,
         RuntimeError,
         subprocess.CalledProcessError,
+        urllib.error.URLError,
     ) as error:
-        print(f"Kayıt başarısız: {error}")
+        print(f"Otomatik kayıt henüz tamamlanamadı: {error}")
         return 1
-
-    print()
-    print("GÜVENLİ AJAN KAYDI BAŞARILI")
-    print(f"Ayar dosyası: {config_path}")
-    print("Tahtaya özel ajan token'ı ve anahtar dosyası güvenli şekilde kaydedildi.")
-
-    return 0
 
 
 if __name__ == "__main__":

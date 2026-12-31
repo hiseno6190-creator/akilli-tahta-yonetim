@@ -146,6 +146,7 @@ install -m 644 \
     agent/agent.py \
     agent/discovery.py \
     agent/identity.py \
+    agent/secure_bootstrap.py \
     agent/setup_agent.py \
     agent/telemetry.py \
     agent/boot_config.py \
@@ -194,40 +195,18 @@ if [[ "$IMAGE_BUILD" == true ]]; then
     echo "Sunucu keşif modülü yerleştirildi."
     echo "Tahtaya özel kimlik oluşturulmadı."
     echo "Ajan token'ı oluşturulmadı."
-    echo "Ajan servisi etkinleştirilmedi."
-    echo
-    echo "Gerçek tahtada ilk açılıştan sonra şu komutu çalıştırın:"
-    echo "sudo bash /opt/akilli-tahta/packaging/install-pardus.sh"
+    # Servis ortak imajda etkinleştirilir ancak çalıştırılmaz.
+    # Her fiziksel tahta kendi ilk açılışında ayrı anahtar üretip kaydolur.
+    systemctl enable "$SERVICE_NAME"
+    echo "Ajan servisi ilk gerçek tahta açılışında otomatik başlayacak."
+    echo "Cihaza özel anahtar ve token imaj hazırlığında oluşturulmadı."
     exit 0
 fi
 
-echo "[7/7] Tahtaya özel güvenli kayıt yapılıyor..."
+echo "[7/7] Ajan servisi etkinleştiriliyor; kayıt ilk açılışta otomatik yapılacak..."
 
 install -d -m 700 /var/lib/akilli-tahta-agent
 install -d -m 700 /etc/akilli-tahta-agent
-
-set +e
-python3 -m agent.setup_agent --prepare-install
-CHECK_STATUS=$?
-set -e
-
-case "$CHECK_STATUS" in
-    0)
-        echo "Mevcut kayıt bu tahtaya ait. Korunuyor."
-        ;;
-    1)
-        echo
-        echo "Yeni tahta veya farklı MAC adresi algılandı."
-        echo "Bu tahta için yeni kayıt yapılacak."
-        echo
-        python3 -m agent.setup_agent
-        ;;
-    *)
-        echo "HATA: Ajan kimliği kontrol edilemedi."
-        echo "Güvenlik nedeniyle kurulum durduruldu."
-        exit 1
-        ;;
-esac
 
 echo "Servisler etkinleştiriliyor..."
 systemctl daemon-reload

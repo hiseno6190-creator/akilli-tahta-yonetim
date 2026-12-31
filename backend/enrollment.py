@@ -62,52 +62,12 @@ def enroll_agent(
     request: AgentEnrollmentRequest,
     db: Session = Depends(get_db),
 ):
+    """İmajdan açılan tahtayı MAC + cihaz kimliği + açık anahtarla otomatik kaydeder."""
     device = (
         db.query(Device)
         .filter(Device.mac_address == request.mac_address)
         .first()
     )
-
-    if device is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Bu MAC adresi yönetim panelinde kayıtlı değil.",
-        )
-
-    if (
-        not device.enrollment_code_hash
-        or not device.enrollment_expires_at
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bu tahta için geçerli kayıt kodu bulunmuyor.",
-        )
-
-    supplied_hash = hash_agent_token(request.enrollment_code)
-
-    if not secrets.compare_digest(
-        supplied_hash,
-        device.enrollment_code_hash,
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Kayıt kodu geçersiz.",
-        )
-
-    expires_at = device.enrollment_expires_at
-
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-
-    if datetime.now(timezone.utc) >= expires_at:
-        device.enrollment_code_hash = None
-        device.enrollment_expires_at = None
-        db.commit()
-
-        raise HTTPException(
-            status_code=status.HTTP_410_GONE,
-            detail="Kayıt kodunun süresi dolmuş. Panelden yeni kod üretin.",
-        )
 
     incoming_device_id = str(request.device_id)
 
@@ -115,7 +75,7 @@ def enroll_agent(
         db.query(Device)
         .filter(
             Device.public_key == request.public_key,
-            Device.id != device.id,
+            Device.mac_address != request.mac_address,
         )
         .first()
     )
@@ -129,19 +89,41 @@ def enroll_agent(
         db.query(Device)
         .filter(
             Device.device_id == incoming_device_id,
-            Device.id != device.id,
+            Device.mac_address != request.mac_address,
         )
         .first()
     )
-
     if other_device:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Bu cihaz kimliği başka bir tahtaya ait.",
         )
 
-    token, token_hash = create_agent_token()
+    if device is None:
+        suffix = request.mac_address.replace(":", "")[-6:]
+        device = Device(
+            mac_address=request.mac_address,
+            board_name=f"Akıllı Tahta {suffix}",
+            status="offline",
+        )
+        db.add(device)
+        db.flush()
 
+    # Kayıtlı bir fiziksel tahtanın kimliği veya anahtarı sessizce
+    # başka bir kimlikle değiştirilemez. Aynı anahtarla tekrar kayıt
+    # yapılması (ör. config kaybı) token yenilemesine izin verir.
+    if device.device_id and device.device_id != incoming_device_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu MAC adresi daha önce farklı cihaz kimliğiyle kaydedilmiş.",
+        )
+    if device.public_key and device.public_key != request.public_key:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu tahtanın kayıtlı açık anahtarı değişmiş; otomatik değiştirme reddedildi.",
+        )
+
+    token, token_hash = create_agent_token()
     device.device_id = incoming_device_id
     device.public_key = request.public_key
     device.agent_token_hash = token_hash
@@ -151,10 +133,11 @@ def enroll_agent(
     device.status = "offline"
 
     db.commit()
+    db.refresh(device)
 
     return {
         "device_id": incoming_device_id,
         "board_name": device.board_name,
         "agent_token": token,
-        "message": "Tahta kimliği ve ajan token'ı kaydedildi.",
+        "message": "Tahta otomatik kaydedildi; ajan token'ı oluşturuldu.",
     }

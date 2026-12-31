@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from agent.secure_bootstrap import ensure_device_keypair
 from agent.setup_agent import (
+    request_enrollment,
     create_config,
     validate_server_url,
     prepare_existing_config,
@@ -70,6 +71,26 @@ class SetupAgentTests(unittest.TestCase):
         with patch.dict(os.environ, {"AKILLI_TAHTA_CA_CERT": ""}):
             with patch("agent.setup_agent.Path.is_file", return_value=False):
                 self.assertIsNone(find_ca_certificate())
+
+    def test_enrollment_request_does_not_require_code(self):
+        import json
+        from unittest.mock import MagicMock
+        response = MagicMock()
+        response.read.return_value = b'{"agent_token":"server-token"}'
+        response.__enter__.return_value = response
+        response.__exit__.return_value = None
+        with patch("agent.setup_agent.create_ssl_context", return_value=object()), \
+             patch("agent.setup_agent.open_url", return_value=response) as open_mock:
+            token = request_enrollment(
+                "https://server.local",
+                ca_certificate_path="/tmp/ca.crt",
+                public_key="A" * 43 + "=",
+            )
+        self.assertEqual(token, "server-token")
+        request = open_mock.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertNotIn("enrollment_code", payload)
+        self.assertEqual(payload["public_key"], "A" * 43 + "=")
 
     def test_accepts_https_server(self):
         result = validate_server_url(
