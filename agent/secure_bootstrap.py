@@ -38,25 +38,34 @@ def _write_file(path, data, mode=0o600):
         raise
 
 
-def ensure_device_keypair(key_directory):
+def ensure_device_keypair(key_directory, device_id=None):
+    """Cihaz kimliği değiştiyse eski anahtarları ve bağlı sertifikayı yeniler."""
     directory = Path(key_directory)
     directory.mkdir(parents=True, exist_ok=True)
     os.chmod(directory, 0o700)
     private_path = directory / "device.key"
     public_path = directory / "device.pub"
+    binding_path = directory / "device.identity"
+
+    if device_id is not None:
+        if not isinstance(device_id, str) or not device_id.strip():
+            raise ValueError("Cihaz kimliği anahtar eşleştirmesi için geçersiz.")
+        previous_id = binding_path.read_text(encoding="utf-8").strip() if binding_path.is_file() else None
+        if previous_id != device_id:
+            for stale_name in ("device.key", "device.pub", "device.crt", "device.pem", "device.p12"):
+                try:
+                    (directory / stale_name).unlink()
+                except FileNotFoundError:
+                    pass
+            _write_file(binding_path, (device_id + "\n").encode("utf-8"), 0o600)
 
     if private_path.exists():
-        private_key = serialization.load_pem_private_key(
-            private_path.read_bytes(), password=None
-        )
+        private_key = serialization.load_pem_private_key(private_path.read_bytes(), password=None)
         if not isinstance(private_key, Ed25519PrivateKey):
             raise RuntimeError("Tahta özel anahtar dosyasının türü geçersiz.")
     else:
         if public_path.exists():
-            raise RuntimeError(
-                "Özel anahtar yok ancak açık anahtar var. "
-                "Güvenlik nedeniyle yeni kimlik üretilmedi."
-            )
+            raise RuntimeError("Özel anahtar yok ancak açık anahtar var. Güvenlik nedeniyle yeni kimlik üretilmedi.")
         private_key = Ed25519PrivateKey.generate()
         private_bytes = private_key.private_bytes(
             encoding=serialization.Encoding.PEM,
@@ -70,7 +79,6 @@ def ensure_device_keypair(key_directory):
         format=serialization.PublicFormat.Raw,
     )
     public_key = base64.b64encode(public_bytes).decode("ascii")
-
     if public_path.exists():
         saved_public = public_path.read_text(encoding="ascii").strip()
         if saved_public != public_key:
@@ -81,7 +89,6 @@ def ensure_device_keypair(key_directory):
     os.chmod(private_path, 0o600)
     os.chmod(public_path, 0o600)
     return {"private_key_path": str(private_path), "public_key": public_key}
-
 
 def _fetch_unverified_ca(server_url):
     request = urllib.request.Request(

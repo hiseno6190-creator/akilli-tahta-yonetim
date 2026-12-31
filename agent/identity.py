@@ -140,8 +140,18 @@ def _save_identity(path, identity):
         raise
 
 
-def _load_or_create_identity(path, mac_address):
-    """UUID ve MAC adresini yükle veya yeni cihaz kimliği oluştur."""
+def get_hardware_uuid(path="/sys/class/dmi/id/product_uuid"):
+    """Varsa anakart DMI UUID bilgisini okur; klonlanabilir machine-id kullanmaz."""
+    try:
+        value = Path(path).read_text(encoding="ascii").strip().lower()
+        parsed = uuid.UUID(value)
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
+        return None
+    return str(parsed) if parsed.int else None
+
+
+def _load_or_create_identity(path, mac_address, hardware_uuid=None):
+    """MAC + donanım UUID eşleşmesine göre cihaz kimliğini korur veya yeniler."""
     path = Path(path)
 
     existing = {}
@@ -173,7 +183,8 @@ def _load_or_create_identity(path, mac_address):
     except (ValueError, TypeError, AttributeError):
         valid_uuid = False
 
-    if valid_uuid and existing_mac == mac_address:
+    hardware_matches = existing.get("hardware_uuid") == hardware_uuid
+    if valid_uuid and existing_mac == mac_address and hardware_matches:
         device_id = existing_id
     else:
         device_id = str(uuid.uuid4())
@@ -182,6 +193,8 @@ def _load_or_create_identity(path, mac_address):
         "device_id": device_id,
         "mac_address": mac_address,
     }
+    if hardware_uuid:
+        identity["hardware_uuid"] = hardware_uuid
 
     _save_identity(path, identity)
 
@@ -191,6 +204,7 @@ def _load_or_create_identity(path, mac_address):
 def get_or_create_device_id(
     path=None,
     mac_address=None,
+    hardware_uuid=None,
 ):
     """Tahtaya özel UUID oluştur veya mevcut UUID'yi döndür."""
     if path is None:
@@ -212,6 +226,7 @@ def get_or_create_device_id(
     identity = _load_or_create_identity(
         path,
         mac_address,
+        hardware_uuid,
     )
 
     return identity["device_id"]
@@ -220,6 +235,7 @@ def get_or_create_device_id(
 def get_device_identity(
     path=None,
     root="/sys/class/net",
+    hardware_uuid_path=None,
 ):
     """Tahtanın UUID ve fiziksel MAC adresini döndür."""
     if path is None:
@@ -227,7 +243,7 @@ def get_device_identity(
 
     mac_address = get_physical_mac_address(root)
 
-    return _load_or_create_identity(
-        path,
-        mac_address,
-    )
+    if hardware_uuid_path is None and str(root) == "/sys/class/net":
+        hardware_uuid_path = "/sys/class/dmi/id/product_uuid"
+    hardware_uuid = get_hardware_uuid(hardware_uuid_path) if hardware_uuid_path else None
+    return _load_or_create_identity(path, mac_address, hardware_uuid)

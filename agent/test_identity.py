@@ -124,6 +124,13 @@ class IdentityTests(unittest.TestCase):
                 "aa:bb:cc:dd:ee:02",
             )
 
+    def test_hardware_uuid_change_rotates_device_identity(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "identity.json"
+            first = get_or_create_device_id(path, "AA:BB:CC:DD:EE:01", "11111111-1111-4111-8111-111111111111")
+            second = get_or_create_device_id(path, "AA:BB:CC:DD:EE:01", "22222222-2222-4222-8222-222222222222")
+            self.assertNotEqual(first, second)
+
     def test_invalid_mac_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "identity.json"

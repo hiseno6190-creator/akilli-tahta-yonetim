@@ -24,6 +24,10 @@ REQUEST_TIMEOUT = 15
 MAX_RETRY_INTERVAL = 300
 
 
+class IdentityMismatchError(ValueError):
+    """Ayar dosyasının bu fiziksel tahtaya ait olmadığını belirtir."""
+
+
 def get_default_config_path():
     if os.name == "nt":
         base_dir = Path(
@@ -56,7 +60,7 @@ def load_config(config_path):
         or saved_mac.strip().lower()
         != identity["mac_address"].strip().lower()
     ):
-        raise ValueError(
+        raise IdentityMismatchError(
             "Ajan ayarları bu tahtaya ait değil. MAC adresi eşleşmedi."
         )
 
@@ -65,7 +69,7 @@ def load_config(config_path):
 
     if saved_device_id is not None:
         if saved_device_id != current_device_id:
-            raise ValueError(
+            raise IdentityMismatchError(
                 "Ajan ayarları bu tahtaya ait değil. "
                 "UUID kimliği eşleşmiyor."
             )
@@ -507,10 +511,18 @@ def main():
     )
 
     try:
+        from agent.setup_agent import bootstrap_agent, prepare_existing_config
+
         if not Path(args.config).is_file():
             logging.info("İlk açılış algılandı; otomatik sunucu kaydı başlatılıyor.")
-            from agent.setup_agent import bootstrap_agent
             bootstrap_agent()
+        else:
+            try:
+                load_config(args.config)
+            except IdentityMismatchError:
+                logging.warning("MAC/donanım kimliği değişti. Eski kayıt ve cihaz anahtarı yenilenecek.")
+                prepare_existing_config(Path(args.config).parent)
+                bootstrap_agent()
 
         config = load_config(args.config)
 

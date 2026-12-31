@@ -318,7 +318,8 @@ def bootstrap_agent(server_url=None):
         config_directory,
         existing_ca_path=find_ca_certificate(),
     )
-    device_keys = ensure_device_keypair(key_directory)
+    identity = get_device_identity()
+    device_keys = ensure_device_keypair(key_directory, device_id=identity["device_id"])
 
     token = request_enrollment(
         server_url,

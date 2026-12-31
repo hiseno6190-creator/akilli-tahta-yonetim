@@ -52,6 +52,19 @@ class SetupAgentTests(unittest.TestCase):
                 0o600,
             )
 
+    def test_device_keypair_rotates_when_board_identity_changes(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            first = ensure_device_keypair(temp_dir, device_id="board-a")
+            second = ensure_device_keypair(temp_dir, device_id="board-b")
+            self.assertNotEqual(first["public_key"], second["public_key"])
+            self.assertEqual(Path(temp_dir, "device.identity").read_text(encoding="utf-8").strip(), "board-b")
+
+    def test_device_keypair_stays_stable_for_same_board_identity(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            first = ensure_device_keypair(temp_dir, device_id="board-a")
+            second = ensure_device_keypair(temp_dir, device_id="board-a")
+            self.assertEqual(first["public_key"], second["public_key"])
+
     def test_keypair_refuses_orphaned_public_key(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             Path(temp_dir, "device.pub").write_text("orphan", encoding="utf-8")
