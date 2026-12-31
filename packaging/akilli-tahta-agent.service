@@ -4,8 +4,8 @@ Description=Akilli Tahta Yonetim Ajani
 After=network-online.target
 Wants=network-online.target
 
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# Ağ veya yönetim sunucusu geç açılırsa ajan yeniden başlatma sınırına takılmamalı.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -17,7 +17,7 @@ Environment=AKILLI_TAHTA_POWER_ENABLED=1
 ExecStart=/usr/bin/python3 -m agent.agent
 
 Restart=on-failure
-RestartSec=10
+RestartSec=15
 TimeoutStopSec=20
 
 UMask=0077

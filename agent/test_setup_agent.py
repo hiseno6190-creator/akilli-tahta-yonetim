@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from agent.secure_bootstrap import ensure_device_keypair
 from agent.setup_agent import (
+    BootstrapUnavailableError,
+    bootstrap_agent_with_retry,
     request_enrollment,
     create_config,
     validate_server_url,
@@ -104,6 +106,22 @@ class SetupAgentTests(unittest.TestCase):
         payload = json.loads(request.data.decode("utf-8"))
         self.assertNotIn("enrollment_code", payload)
         self.assertEqual(payload["public_key"], "A" * 43 + "=")
+
+    def test_bootstrap_retries_when_server_is_not_ready(self):
+        expected = Path("/etc/akilli-tahta-agent/config.json")
+        with patch(
+            "agent.setup_agent.bootstrap_agent",
+            side_effect=[
+                BootstrapUnavailableError("Sunucu bulunamadı"),
+                expected,
+            ],
+        ) as bootstrap, patch("agent.setup_agent.time.sleep") as sleep:
+            result = bootstrap_agent_with_retry(
+                config_directory="/tmp/agent-config",
+            )
+        self.assertEqual(result, expected)
+        self.assertEqual(bootstrap.call_count, 2)
+        sleep.assert_called_once_with(15)
 
     def test_accepts_https_server(self):
         result = validate_server_url(

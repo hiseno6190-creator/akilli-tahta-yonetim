@@ -1,10 +1,16 @@
 import argparse
+import base64
 import json
+import logging
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from pathlib import Path
 from urllib.parse import urlparse
@@ -13,6 +19,10 @@ from agent.discovery import discover_server
 from agent.identity import get_device_identity
 from agent.transport import create_ssl_context, open_url
 from agent.secure_bootstrap import ensure_ca_certificate, ensure_device_keypair
+
+
+class BootstrapUnavailableError(RuntimeError):
+    """İlk açılışta sunucu henüz bulunamadığında kullanılan geçici hata."""
 
 
 def get_config_directory():
@@ -133,7 +143,7 @@ def request_enrollment(
     payload = {
         "mac_address": identity["mac_address"],
         "device_id": identity["device_id"],
-        "agent_version": "1.8.0",
+        "agent_version": "1.11.0",
         "public_key": public_key,
     }
 
@@ -301,8 +311,8 @@ def bootstrap_agent(server_url=None, config_directory=None):
     if not server_url:
         server_url = discover_server(timeout=60)
     if not server_url:
-        raise RuntimeError(
-            "Yerel ağda yönetim sunucusu bulunamadı; ağ hazır olduğunda yeniden denenecek."
+        raise BootstrapUnavailableError(
+            "Yerel ağda yönetim sunucusu henüz bulunamadı."
         )
     server_url = validate_server_url(server_url)
 
@@ -335,6 +345,105 @@ def bootstrap_agent(server_url=None, config_directory=None):
         device_private_key_path=device_keys["private_key_path"],
     )
     return config_path
+
+
+def bootstrap_agent_with_retry(
+    server_url=None,
+    config_directory=None,
+    initial_retry_seconds=15,
+    maximum_retry_seconds=300,
+    sleep=time.sleep,
+):
+    """Sunucu/ağ hazır değilse ilk otomatik kaydı süreç içinde yeniden dener."""
+    delay = initial_retry_seconds
+    while True:
+        try:
+            return bootstrap_agent(
+                server_url=server_url,
+                config_directory=config_directory,
+            )
+        except (
+            BootstrapUnavailableError,
+            urllib.error.URLError,
+            OSError,
+            TimeoutError,
+            subprocess.CalledProcessError,
+        ) as error:
+            logging.warning(
+                "Otomatik cihaz kaydı henüz tamamlanamadı: %s. %s saniye sonra yeniden denenecek.",
+                error,
+                delay,
+            )
+            sleep(delay)
+            delay = min(delay * 2, maximum_retry_seconds)
+
+
+def _public_key_from_private_file(private_key_path):
+    path = Path(private_key_path).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError("Tahtaya ait özel anahtar dosyası bulunamadı.")
+    private_key = serialization.load_pem_private_key(
+        path.read_bytes(),
+        password=None,
+    )
+    if not isinstance(private_key, Ed25519PrivateKey):
+        raise RuntimeError("Tahta özel anahtarı Ed25519 türünde değil.")
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    return base64.b64encode(public_bytes).decode("ascii")
+
+
+def _save_agent_token(config_path, token):
+    path = Path(config_path)
+    with path.open("r", encoding="utf-8") as file:
+        config = json.load(file)
+    if not isinstance(config, dict):
+        raise ValueError("Ajan ayar dosyası geçersiz.")
+    config["agent_token"] = token
+    temporary = path.with_name(path.name + ".token.tmp")
+    descriptor = os.open(
+        temporary,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+        0o600,
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            json.dump(config, file, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        if os.name != "nt":
+            os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def renew_agent_registration(server_url, ca_certificate_path, config_path):
+    """Aynı tahtanın anahtarıyla token'ı yeniler veya sunucu kaydını yeniden oluşturur."""
+    path = Path(config_path)
+    with path.open("r", encoding="utf-8") as file:
+        config = json.load(file)
+    private_key_path = config.get("device_private_key_path")
+    if not private_key_path:
+        raise RuntimeError(
+            "Bu eski ajan kurulumunda cihaza özel anahtar yolu bulunmuyor; "
+            "otomatik kayıt yenilenemedi."
+        )
+    public_key = _public_key_from_private_file(private_key_path)
+    token = request_enrollment(
+        server_url,
+        ca_certificate_path=ca_certificate_path,
+        public_key=public_key,
+    )
+    _save_agent_token(path, token)
+    return token
 
 
 def main():

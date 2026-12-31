@@ -135,6 +135,7 @@ def load_config(config_path):
         "interval_seconds": interval,
         "device_id": current_device_id,
         "ca_certificate_path": ca_certificate_path,
+        "device_private_key_path": config.get("device_private_key_path"),
     }
 
 
@@ -557,6 +558,27 @@ def run_agent(config, config_path=None):
                 error.code,
             )
 
+            if error.code in (401, 404) and config_path:
+                try:
+                    from agent.setup_agent import renew_agent_registration
+
+                    token = renew_agent_registration(
+                        server_url,
+                        ca_certificate_path,
+                        config_path,
+                    )
+                    logging.warning(
+                        "Tahta kaydı/token'ı aynı cihaza ait özel anahtarla otomatik yenilendi."
+                    )
+                    retry_interval = interval
+                    next_discovery_at = time.monotonic() + DISCOVERY_INTERVAL_SECONDS
+                    time.sleep(retry_interval)
+                    continue
+                except Exception:
+                    logging.exception(
+                        "Otomatik cihaz kayıt yenilemesi başarısız oldu; mevcut kimlik korunuyor."
+                    )
+
             if error.code not in (401, 403, 409):
                 try:
                     server_url, ssl_context, changed = rediscover_server(
@@ -640,18 +662,18 @@ def main():
     )
 
     try:
-        from agent.setup_agent import bootstrap_agent, prepare_existing_config
+        from agent.setup_agent import bootstrap_agent_with_retry, prepare_existing_config
 
         if not Path(args.config).is_file():
             logging.info("İlk açılış algılandı; otomatik sunucu kaydı başlatılıyor.")
-            bootstrap_agent(config_directory=Path(args.config).parent)
+            bootstrap_agent_with_retry(config_directory=Path(args.config).parent)
         else:
             try:
                 load_config(args.config)
             except IdentityMismatchError:
                 logging.warning("MAC/donanım kimliği değişti. Eski kayıt ve cihaz anahtarı yenilenecek.")
                 prepare_existing_config(Path(args.config).parent)
-                bootstrap_agent(config_directory=Path(args.config).parent)
+                bootstrap_agent_with_retry(config_directory=Path(args.config).parent)
 
         config = load_config(args.config)
 
