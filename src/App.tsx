@@ -115,6 +115,7 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [adminTokenInput, setAdminTokenInput] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [serverIps, setServerIps] = useState<string[]>([]);
   const [apiOnline, setApiOnline] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -299,6 +300,24 @@ setSelectedBoardIds((current) =>
       setLoading(false);
     }
     }
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let stopped = false;
+    apiRequest('/network/interfaces')
+      .then((data) => {
+        if (!stopped) {
+          const ips = (data.networks || [])
+            .map((item: LocalNetwork) => item.ip_address)
+            .filter((ip: string) => Boolean(ip));
+          setServerIps([...new Set(ips)]);
+        }
+      })
+      .catch(() => {
+        if (!stopped) setServerIps([]);
+      });
+    return () => { stopped = true; };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -675,7 +694,7 @@ useEffect(() => {
               <div className="avatar">Y</div>
               <div>
                 <strong>Yönetici</strong>
-                <span>Sistem yöneticisi</span>
+                <span>{serverIps.length ? `Sunucu IP: ${serverIps.join(' · ')}` : 'Sunucu IP bilgisi alınamadı'}</span>
               </div>
             </div>
           </div>
