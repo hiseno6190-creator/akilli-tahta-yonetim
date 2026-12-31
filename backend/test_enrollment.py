@@ -193,7 +193,7 @@ def test_reenrollment_rotates_client_certificate_and_revokes_previous_serial():
 def test_administrator_blocked_device_cannot_reenroll():
     client = setup_client()
     challenge_id = client.get("/agent/enroll/challenge").json()["challenge_id"]
-    payload, _ = make_payload("AA:BB:CC:DD:EE:83", challenge_id=challenge_id)
+    payload, private_key = make_payload("AA:BB:CC:DD:EE:83", challenge_id=challenge_id)
     assert client.post("/agent/enroll", json=payload).status_code == 200
     with TestingSessionLocal() as db:
         device = db.query(Device).filter_by(mac_address=payload["mac_address"]).one()
@@ -204,6 +204,7 @@ def test_administrator_blocked_device_cannot_reenroll():
         "AA:BB:CC:DD:EE:83",
         device_id=payload["device_id"],
         public_key=payload["public_key"],
+        private_key=private_key,
         challenge_id=challenge_id,
     )
     assert client.post("/agent/enroll", json=retry).status_code == 403
