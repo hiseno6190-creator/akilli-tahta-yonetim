@@ -33,6 +33,7 @@ export default function AgentEnrollmentModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [caDownloading, setCaDownloading] = useState(false);
 
   async function generateCode() {
     const warning = board.agent_configured
@@ -81,6 +82,48 @@ export default function AgentEnrollmentModal({
     }
   }
 
+  async function downloadCaCertificate() {
+    setCaDownloading(true);
+    setError('');
+
+    try {
+      const response = await fetch(apiUrl + '/security/ca-certificate', {
+        headers: {
+          Authorization: 'Bearer ' + adminToken,
+        },
+      });
+
+      if (!response.ok) {
+        let message = 'Okul sertifikası indirilemedi.';
+        try {
+          const data = await response.json();
+          message = data.detail || message;
+        } catch {
+          // Sunucudan JSON hata açıklaması gelmediyse genel mesajı koru.
+        }
+        throw new Error(message);
+      }
+
+      const blob = await response.blob();
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = 'ca.crt';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Okul sertifikası indirilemedi.'
+      );
+    } finally {
+      setCaDownloading(false);
+    }
+  }
+
   async function copyCode() {
     if (!code) return;
 
@@ -119,6 +162,23 @@ export default function AgentEnrollmentModal({
         <div className="readonly-mac">
           Tahtanın fiziksel MAC adresi
           <strong>{board.mac_address}</strong>
+        </div>
+
+        <div style={{ marginTop: 16, marginBottom: 16 }}>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={downloadCaCertificate}
+            disabled={caDownloading}
+          >
+            <ShieldCheck size={16} />
+            {caDownloading ? 'Sertifika indiriliyor...' : 'Okul CA Sertifikasını İndir'}
+          </button>
+          <p style={{ marginTop: 8 }}>
+            İndirilen ca.crt dosyasını Pardus ana imajı hazırlanırken proje
+            klasöründeki certs/ klasörüne koyun. Tahtalara kurulum sırasında
+            otomatik aktarılır. Özel anahtarlar hiçbir zaman tahtaya kopyalanmaz.
+          </p>
         </div>
 
         <div
