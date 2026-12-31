@@ -77,7 +77,11 @@ if [[ "$IMAGE_BUILD" == true ]]; then
        [[ -e /var/lib/akilli-tahta-agent/identity.json.tmp ]] || \
        [[ -e /etc/akilli-tahta-agent/config.json.tmp ]] || \
        [[ -e /var/lib/akilli-tahta-agent/keys/device.key ]] || \
-       [[ -e /var/lib/akilli-tahta-agent/keys/device.pub ]]; then
+       [[ -e /var/lib/akilli-tahta-agent/keys/device.pub ]] || \
+       [[ -e /var/lib/akilli-tahta-agent/keys/device.crt ]] || \
+       [[ -e /var/lib/akilli-tahta-agent/keys/device.pem ]] || \
+       [[ -e /var/lib/akilli-tahta-agent/keys/device.p12 ]] || \
+       [[ -e /var/lib/akilli-tahta-agent/keys/device.identity ]]; then
         echo "HATA: İmaj hazırlama ortamında eski ajan kimliği veya ayarı bulundu."
         echo "Ortak kimlik ya da ajan token'ı ISO'ya gömülmeyecek."
         echo "Temiz bir Pardus imajında tekrar deneyin."
