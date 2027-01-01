@@ -365,3 +365,49 @@ def test_new_ticket_invalidates_previous_ticket(client, tmp_path):
 
     new_response = redeem(client, second)
     assert new_response.json()["authorized"] is True
+
+
+
+def test_pxe_service_can_download_only_the_authorized_iso(client, tmp_path):
+    content = b"authorized PXE image bytes"
+    with TestingSessionLocal() as db:
+        _, image, deployment = prepare_valid_board(db, tmp_path)
+        expected_deployment_id = deployment.deployment_id
+        expected_sha256 = image.sha256
+
+    # İstemci önce tek kullanımlık açılış biletini alıp tüketir.
+    issued = authorize(client).json()
+    redeemed = redeem(client, issued["boot_ticket"])
+    assert redeemed.json()["authorized"] is True
+
+    response = client.get(
+        f"/pxe/image/{expected_deployment_id}",
+        params={"mac_address": MAC},
+        headers=headers(),
+    )
+
+    assert response.status_code == 200
+    assert response.content == b"test ISO content"
+    assert response.headers["x-image-sha256"] == expected_sha256
+    assert response.headers["x-deployment-id"] == expected_deployment_id
+    assert response.headers["cache-control"].startswith("no-store")
+
+
+def test_pxe_image_download_rejects_wrong_mac_and_service_token(client, tmp_path):
+    with TestingSessionLocal() as db:
+        _, _, deployment = prepare_valid_board(db, tmp_path)
+        deployment_id = deployment.deployment_id
+
+    wrong_mac = client.get(
+        f"/pxe/image/{deployment_id}",
+        params={"mac_address": "AA:BB:CC:DD:EE:52"},
+        headers=headers(),
+    )
+    assert wrong_mac.status_code == 403
+
+    wrong_token = client.get(
+        f"/pxe/image/{deployment_id}",
+        params={"mac_address": MAC},
+        headers=headers("wrong-token"),
+    )
+    assert wrong_token.status_code == 401
