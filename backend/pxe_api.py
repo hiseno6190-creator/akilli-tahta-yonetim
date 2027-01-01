@@ -4,8 +4,7 @@ import os
 import secrets
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -235,64 +234,3 @@ def redeem_pxe_ticket(
     }
 
 
-@router.get(
-    "/pxe/image/{deployment_id}",
-    dependencies=[Depends(verify_pxe_service)],
-)
-def download_authorized_pxe_image(
-    deployment_id: str,
-    mac_address: str = Query(..., min_length=12, max_length=17),
-    db: Session = Depends(get_db),
-):
-    """PXE servisinin yetkili tahtaya ait ISO'yu HTTP ile almasını sağlar.
-
-    Bu uç nokta PXE servis anahtarı ister; MAC, aktif dağıtım ve ISO
-    dosyası yeniden doğrulanır. Yönetici indirme uç noktasından ayrıdır.
-    """
-    mac = normalize_mac(mac_address)
-    if mac is None:
-        raise HTTPException(status_code=400, detail="Geçersiz MAC adresi.")
-
-    device, deployment, iso, reason = get_authorized_resources(db, mac)
-    if reason:
-        raise HTTPException(
-            status_code=403,
-            detail=f"PXE imaj aktarımı yetkilendirilmedi: {reason}",
-        )
-
-    if deployment.deployment_id != deployment_id:
-        raise HTTPException(
-            status_code=403,
-            detail="Dağıtım kimliği bu MAC adresiyle eşleşmiyor.",
-        )
-
-    from imaging import ISO_DIR
-
-    iso_root = Path(ISO_DIR).resolve()
-    iso_path = (iso_root / iso.stored_filename).resolve()
-    if iso_path.parent != iso_root or not iso_path.is_file():
-        raise HTTPException(status_code=410, detail="ISO dosyası bulunamadı.")
-
-    try:
-        file_size = iso_path.stat().st_size
-    except OSError:
-        raise HTTPException(status_code=410, detail="ISO dosyası bulunamadı.")
-
-    if file_size != iso.size_bytes:
-        raise HTTPException(
-            status_code=409,
-            detail="ISO dosya boyutu kayıtlı değerle eşleşmiyor.",
-        )
-
-    return FileResponse(
-        path=iso_path,
-        media_type="application/octet-stream",
-        filename=iso.filename,
-        headers={
-            "Cache-Control": "no-store, no-cache, must-revalidate",
-            "Pragma": "no-cache",
-            "X-Image-SHA256": iso.sha256,
-            "X-Image-Size": str(iso.size_bytes),
-            "X-Deployment-ID": deployment.deployment_id,
-        },
-    )
